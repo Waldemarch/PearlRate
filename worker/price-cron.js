@@ -66,10 +66,10 @@ const DEFAULT_COIN_ID = "wrapped-pearl";
 // the mining pools' own JSON APIs accept Worker traffic. Shapes differ between
 // pools, so we try a list and use the first that yields a sane network
 // difficulty. Override the list with DIFFICULTY_URLS (comma-separated);
-// DIFFICULTY_URL still works as a single override and is tried first.
+// DIFFICULTY_URL still works as a single override and is tried first. Any
+// source must name the figure as the network's or chain's (see scoreCandidate).
 const DEFAULT_DIFF_URLS = [
-  "https://pearl.alphapool.tech/api/pools",
-  "https://pearl.alphapool.tech/api/poolstats",
+  "https://pearl.alphapool.tech/api/stats", // chain.difficulty
   "https://pearl.luckypool.io/api/stats",
   "https://pearl.luckypool.io/api/network/stats",
   "https://pearlpool.io/api/stats",
@@ -204,10 +204,12 @@ async function updatePrice(env, opts) {
 }
 
 // --- network difficulty multiplier (relative to the current baseline) ---
-// Pool APIs vary in shape (miningcore: pools[].networkStats.networkDifficulty;
-// luckypool: network.difficulty; etc.), so rather than hard-code one path we
-// recursively pull every "*diff*" number out of the JSON and pick the most
-// network-difficulty-like one that produces a sane multiplier vs the baseline.
+// Pool APIs vary in shape (AlphaPool: chain.difficulty; miningcore:
+// pools[].networkStats.networkDifficulty; etc.), so rather than hard-code one
+// path we recursively pull every "*diff*" number out of the JSON and pick the
+// most network-difficulty-like one that produces a sane multiplier vs the
+// baseline. A number that nothing marks as the network's is never used: a
+// failed tick keeps the last good value, a wrong one corrupts every yield.
 
 function diffCandidates(obj) {
   const out = [];
@@ -226,13 +228,15 @@ function diffCandidates(obj) {
   return out;
 }
 
-// Higher score = more likely the *network* difficulty (not pool/share/var diff).
+// Higher score = more likely the *network* difficulty (not pool/share/var diff
+// or a stratum port's starting difficulty). Only a score above 0 is usable.
 function scoreCandidate(path) {
   const p = path.toLowerCase();
   let s = 0;
   if (/network/.test(p)) s += 3;
   if (/networkdifficulty/.test(p)) s += 2;
-  if (/(pool|share|worker|miner|vardiff|var_diff|target|min)/.test(p)) s -= 4;
+  if (/chain/.test(p)) s += 2;
+  if (/(pool|share|worker|miner|vardiff|var_diff|target|min|port|stratum)/.test(p)) s -= 4;
   return s;
 }
 
@@ -269,9 +273,9 @@ async function pickDifficulty(env, baseline) {
       errors.push(url + ": " + (r.error || "no diff field"));
       continue;
     }
-    const best = r.candidates.find((c) => saneMult(Math.round((c.value / baseline) * 100) / 100));
+    const best = r.candidates.find((c) => c.score > 0 && saneMult(Math.round((c.value / baseline) * 100) / 100));
     if (best) return { difficulty: best.value, source: new URL(url).hostname + ":" + best.path };
-    errors.push(url + ": no sane diff (" + r.candidates.slice(0, 3).map((c) => c.path + "=" + c.value).join(", ") + ")");
+    errors.push(url + ": no usable network diff (" + r.candidates.slice(0, 3).map((c) => c.path + "=" + c.value).join(", ") + ")");
   }
   throw new Error("no difficulty source worked -> " + errors.join(" | "));
 }

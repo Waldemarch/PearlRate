@@ -155,14 +155,22 @@ is needed. The page reads `/api/difficulty` on load:
  updater (every N min)                   Cloudflare Pages
  ┌───────────────────────────┐  POST /api/difficulty  ┌────────────────────────┐
  │ update-prl-difficulty.sh  │ ─────────────────────▶ │ functions/api/difficulty│──▶ KV (prl_diff)
- │  miningcore /api/pools     │   Bearer PRICE_TOKEN   │   GET reads KV ◀────────┼──── index.html fetch()
+ │  AlphaPool /api/stats      │   Bearer PRICE_TOKEN   │   GET reads KV ◀────────┼──── index.html fetch()
  └───────────────────────────┘                        └────────────────────────┘
 ```
 
-## Source: AlphaPool (miningcore)
+## Source: AlphaPool
 
-`https://pearl.alphapool.tech` runs the standard **miningcore** frontend, whose
-JSON API at `/api/pools` exposes `pools[].networkStats.networkDifficulty`.
+`https://pearl.alphapool.tech/api/stats` exposes the network difficulty as
+`chain.difficulty`. (Its older miningcore endpoint, `/api/pools`, is gone and
+returns 404.)
+
+The Cron Worker falls back to other pools' APIs when AlphaPool fails. It only
+accepts a figure that sits under a `network` or `chain` key, never a pool, share
+or stratum-port difficulty. If no source has one, the tick fails and the last
+good value stays. (Until Dec 2026 the Worker had been storing LuckyPool's port
+difficulty, 8,000,000, as the network's 67.7M, which overstated yields about
+8.5×.)
 
 > The public PRL explorers (prlscan, mineaitokens, hashrate.no, kryptex) sit
 > behind a WAF that returns `HTTP 403` to datacenter IPs — same story as
@@ -184,7 +192,7 @@ token and no Cloudflare:
 
 ```bash
 DIFFICULTY_DRYRUN=1 ./scripts/update-prl-difficulty.sh
-# -> {"mult":1.00,"difficulty":18098085,"baseline":18098085,"source":"alphapool:miningcore","dryrun":true}
+# -> {"mult":1.00,"difficulty":18098085,"baseline":18098085,"source":"pearl.alphapool.tech","dryrun":true}
 ```
 
 Live (POSTs the multiplier):
@@ -199,14 +207,15 @@ export BASELINE_DIFFICULTY=18098085    # <-- current ×1.00 baseline (17 Jun 202
 Schedule it exactly like the price (a second launchd plist, e.g.
 `biz.chrobok.pearlrate-difficulty`, pointing at this script — difficulty moves
 slowly, so a longer `StartInterval` such as 3600s is plenty). Tunables:
-`DIFFICULTY_URL`, `PRL_POOL_ID` (pick a pool from the array), `BASELINE_DIFFICULTY`.
+`DIFFICULTY_URL`, `PRL_POOL_ID` (miningcore APIs only), `BASELINE_DIFFICULTY`.
 
 ## Cron Worker (hands-free alternative)
 
 `worker/price-cron.js` now also updates difficulty in the same scheduled run
 (best-effort and fully independent — a difficulty failure never affects the
 price write). It writes the same `prl_diff` KV key the Pages Function serves.
-Optional vars on the Worker: `BASELINE_DIFFICULTY`, `DIFFICULTY_URL`, `PRL_POOL_ID`.
+Optional vars on the Worker: `BASELINE_DIFFICULTY`, `DIFFICULTY_URL` (tried
+first), `DIFFICULTY_URLS` (comma-separated, replaces the built-in sources).
 
 Test after deploy (forces one difficulty update immediately):
 

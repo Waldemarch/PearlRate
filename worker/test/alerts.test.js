@@ -188,7 +188,7 @@ test("rules can live in KV instead of a secret", async () => {
 // ---- the Worker itself ----
 let net;
 const DEX = ["https://api.dexscreener.com/", () => ({ pairs: [{ chainId: "ethereum", priceUsd: "0.42", liquidity: { usd: 1e6 } }] })];
-const POOL = ["https://pearl.alphapool.tech/api/pools", () => ({ pools: [{ networkStats: { networkDifficulty: 21_355_740 } }] })];
+const POOL = ["https://pearl.alphapool.tech/api/stats", () => ({ chain: { difficulty: 21_355_740 } })];
 const TG = ["https://api.telegram.org/", () => ({ ok: true })];
 beforeEach(() => { net = stubFetch([DEX, POOL, TG]); });
 afterEach(() => net.restore());
