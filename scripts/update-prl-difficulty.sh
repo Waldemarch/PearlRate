@@ -11,8 +11,9 @@
 #
 # Yields divide by this, so 2x difficulty (≈2x hashrate) → half yield.
 #
-# SOURCE: AlphaPool (https://pearl.alphapool.tech) runs the standard miningcore
-# frontend, whose JSON API at /api/pools exposes networkStats.networkDifficulty.
+# SOURCE: AlphaPool (https://pearl.alphapool.tech), whose JSON API at /api/stats
+# exposes chain.difficulty. A miningcore pool's /api/pools works too
+# (pools[].networkStats.networkDifficulty): set DIFFICULTY_URL.
 # (Public PRL explorers — prlscan, mineaitokens, hashrate.no, kryptex — sit
 # behind a WAF that 403s datacenter IPs, just like CoinGecko does for price, so
 # the residential Mac mini is the reliable fetcher.)
@@ -23,15 +24,15 @@
 # Tunable:
 #   BASELINE_DIFFICULTY  current baseline network difficulty (the ×1.00 point).
 #                        Default is the confirmed 18,098,085 (17 Jun 2026).
-#   DIFFICULTY_URL       miningcore /api/pools URL (default AlphaPool)
-#   PRL_POOL_ID          pick a specific pool id from the pools array (default: first)
+#   DIFFICULTY_URL       pool API URL (default AlphaPool /api/stats)
+#   PRL_POOL_ID          miningcore only: pool id in the pools array (default: first)
 #   DIFFICULTY_DRYRUN=1  only fetch + print, do NOT POST (no token needed)
 #
 # Dependencies: curl, jq  (brew install jq)
 
 set -euo pipefail
 
-DIFFICULTY_URL="${DIFFICULTY_URL:-https://pearl.alphapool.tech/api/pools}"
+DIFFICULTY_URL="${DIFFICULTY_URL:-https://pearl.alphapool.tech/api/stats}"
 # Current baseline = the difficulty the table yields are stated at.
 # Confirmed 18,098,085 on 17 Jun 2026. Override to re-anchor to a newer snapshot.
 BASELINE_DIFFICULTY="${BASELINE_DIFFICULTY:-18098085}"
@@ -41,12 +42,13 @@ if [ -z "${DIFFICULTY_DRYRUN:-}" ]; then
   : "${PRICE_TOKEN:?set PRICE_TOKEN}"
 fi
 
-# jq filter: select the pool (by id if PRL_POOL_ID set, else the first) and read
-# its network difficulty. Tolerates either {"pools":[...]} or a bare [...] array.
+# jq filter: the chain's own difficulty, else a miningcore pool's network
+# difficulty (by id if PRL_POOL_ID set, else the first pool). Tolerates either
+# {"pools":[...]} or a bare [...] array.
 if [ -n "${PRL_POOL_ID:-}" ]; then
-  JQ='(.pools // .) | map(select(.id == $pid))[0].networkStats.networkDifficulty'
+  JQ='((.pools)? // .) | map(select(.id == $pid))[0].networkStats.networkDifficulty'
 else
-  JQ='(.pools // .)[0].networkStats.networkDifficulty'
+  JQ='(.chain.difficulty)? // ((.pools)? // .)[0].networkStats.networkDifficulty'
 fi
 
 # Fetch with a couple of retries.
@@ -72,7 +74,7 @@ if ! awk "BEGIN{exit !($mult > 0)}" 2>/dev/null; then
   exit 1
 fi
 
-SOURCE="alphapool:miningcore"
+SOURCE="$(printf '%s' "$DIFFICULTY_URL" | cut -d/ -f3)"   # the host the value came from
 
 if [ -n "${DIFFICULTY_DRYRUN:-}" ]; then
   echo "{\"mult\": ${mult}, \"difficulty\": ${difficulty}, \"baseline\": ${BASELINE_DIFFICULTY}, \"source\": \"${SOURCE}\", \"dryrun\": true}"
