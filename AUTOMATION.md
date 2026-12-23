@@ -452,6 +452,29 @@ deploy.
 
 ---
 
+# Monitoring
+
+`GET /api/health` says whether the live data is still good. It answers **200** with `"ok":true`, or **503** with the reasons:
+
+```bash
+curl -s https://pearlrate.dcnb.eu/api/health
+# -> {"ok":true,"problems":[],"checkedAt":"2026-12-23T19:00:00.000Z"}
+# -> {"ok":false,"problems":["difficulty: exactly the same value for 24 h (limit 24 h)"],"checkedAt":"..."}
+```
+
+It compares the values the page shows (KV) with the readings the cron Worker stores (D1):
+
+| Problem | Price | Difficulty | Why this limit |
+| --- | --- | --- | --- |
+| No new reading for | 1 h | 3 h | Readings are due every 5 min and every hour. |
+| The page's value is older than | 1 h | 8 h | An unchanged value is rewritten every 30 min and every 6 h. |
+| Exactly the same value for | 36 h | 24 h | The longest unchanged price from June to December 2026 was 19 h. The difficulty differs at every reading. |
+| The page's value against the median of the last 24 h | ×3 or ×⅓ | ×2 or ×½ | The price went up to ×1.66 of its daily average in the same months. |
+
+A missing value, or storage that doesn't answer, is a problem too. The limits are in `CHECKS` in `functions/api/health.js`. A lasting jump stops being reported after about 12 h, when the new value has become the median.
+
+**In the uptime monitor**, check that the answer contains `"ok":true`, not only that the status is 200: Pages answers an address that doesn't exist with the home page and status 200, so a status check would miss a lost endpoint. A second monitor on the home page covers the site itself. One call reads about 500 D1 rows, so a check every 5 minutes uses about 3% of the free plan's 5 million rows a day.
+
 # Telegram alerts
 
 The cron Worker can message you on Telegram when something you care about
