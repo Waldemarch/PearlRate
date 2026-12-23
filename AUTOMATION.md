@@ -229,6 +229,34 @@ still works as an override).
 
 ---
 
+# Price readings and retries (Cron Worker)
+
+A price tick asks DexScreener, then GeckoTerminal, then (only if
+`COINGECKO_API_KEY` is set) CoinGecko, and stores the first sane price. These
+sites limit requests per IP address, and Cloudflare sends all Workers' requests
+to other Cloudflare sites from **one shared address**
+([docs](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip-in-worker-subrequests)).
+So they answer `429` when other people's Workers are busy, for about a minute at
+a time (measured in December 2026). With a single try per tick only about 40% of
+the prices were stored between October and December 2026.
+
+- **Retries.** When every source fails, a scheduled tick tries again every 20 s.
+  It stops before the next tick is due; the `:05` tick stops earlier, before
+  minute 8, when the difficulty tick rewrites the same KV key. Each source gets
+  8 s to answer.
+- **Manual run.** `/?run=1` asks each source once, so it shows at once what they
+  answer.
+- **Logs.** Every failed try is logged with each source's error. Look in the
+  Cloudflare dashboard under this Worker's **Logs** (kept for up to 7 days).
+- **How complete is the history?** 288 is a full day:
+
+```sql
+SELECT date(ts/1000,'unixepoch') AS day, COUNT(DISTINCT CAST(ts/300000 AS INTEGER)) AS slots
+FROM prl_price GROUP BY day ORDER BY day DESC LIMIT 7;
+```
+
+---
+
 # KV write budget (why writes stay low)
 
 Cloudflare's free KV plan allows **1,000 writes/day**. Writing both the price
@@ -246,7 +274,7 @@ so the Cron Worker now minimises writes three ways:
   (difficulty). So a flat price costs ~48 writes/day instead of 288, and a flat
   difficulty costs ~4/day.
 - **Difficulty on its own hourly cron.** Difficulty barely moves, so it runs at
-  minute 7 each hour (`7 * * * *`) rather than every 5 min — a slot that never
+  minute 8 each hour (`8 * * * *`) rather than every 5 min — a slot that never
   collides with the `*/5` price ticks, so the two never write `prl_state` in the
   same minute. The Worker routes each schedule by `event.cron`.
 
@@ -259,7 +287,7 @@ its own, separate quota.
 
 # Network difficulty history (D1)
 
-The hourly difficulty tick (`7 * * * *`) also appends **one row per tick** to
+The hourly difficulty tick (`8 * * * *`) also appends **one row per tick** to
 D1, so the dashboard can chart the network difficulty and **measure** how fast
 it grows instead of assuming it:
 

@@ -2,10 +2,11 @@
 // (scheduled + fetch), with fake KV/D1 and a stubbed fetch for the sources.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import worker from "../price-cron.js";
 import { fakeD1, fakeKV, fakeCtx, stubFetch } from "./fakes.js";
 
-const DIFF_CRON = "7 * * * *";
+const DIFF_CRON = "8 * * * *";
 const PRICE_CRON = "*/5 * * * *";
 let net, difficulty, price;
 
@@ -143,4 +144,117 @@ test("a miningcore pool set as DIFFICULTY_URL still works", async () => {
   const env = { PRICE_KV: fakeKV(), PRICE_DB: fakeD1(), DIFFICULTY_URL: "https://pool.example/api/pools" };
   await tick(env, DIFF_CRON);
   assert.equal(env.PRICE_KV.json("prl_state").diff.source, "pool.example:pools[0].networkStats.networkDifficulty");
+});
+
+// ---- a price tick whose sources refuse the Worker ----
+// Cloudflare sends every Worker's request to these APIs from one shared address,
+// so a source can answer 429 because of other people's Workers.
+const SLOT_10 = Date.UTC(2026, 11, 23, 6, 10);
+const SLOT_05 = Date.UTC(2026, 11, 23, 6, 5);
+const SEC = 1000;
+const busy = () => new Response("slow down", { status: 429 });
+const dexPrice = (p) => ({ pairs: [{ chainId: "ethereum", priceUsd: String(p), liquidity: { usd: 1e6 }, baseToken: { symbol: "WPEARL" } }] });
+
+function priceDb() {
+  const db = fakeD1();
+  db.sqlite.exec("CREATE TABLE prl_price (id INTEGER PRIMARY KEY, ts INTEGER, price REAL, source TEXT)");
+  return db;
+}
+
+// Runs one price tick on a fake clock. Cloudflare starts a tick up to a minute
+// after its scheduled time, hence startDelay.
+async function priceTick(t, env, scheduledTime, startDelay = 44 * SEC) {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: scheduledTime + startDelay });
+  const logs = [];
+  for (const level of ["log", "warn", "error"]) t.mock.method(console, level, (...a) => logs.push(level + ": " + a.join(" ")));
+  const ctx = fakeCtx();
+  await worker.scheduled({ cron: PRICE_CRON, scheduledTime }, env, ctx);
+  let finished = false;
+  ctx.done().then(() => { finished = true; });
+  for (let s = 0; s < 900 && !finished; s++) {
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    if (!finished) t.mock.timers.tick(SEC);
+  }
+  assert.ok(finished, "the tick ends within 15 minutes");
+  return logs;
+}
+
+test("a price tick tries again when every source refuses it", async (t) => {
+  let asked = 0;
+  useSources([["https://api.dexscreener.com/", () => (++asked < 3 ? busy() : dexPrice(1.47))]]);
+  const env = { PRICE_KV: fakeKV(), PRICE_DB: priceDb() };
+  await priceTick(t, env, SLOT_10);
+  const rows = env.PRICE_DB.rows("prl_price");
+  assert.equal(rows.length, 1, "one row for the slot");
+  assert.equal(rows[0].price, 1.47);
+  assert.equal(env.PRICE_KV.json("prl_state").price.price, 1.47);
+});
+
+test("a price tick gives up before the next one is due and logs why", async (t) => {
+  const askedAt = [];
+  useSources([["https://api.dexscreener.com/", () => { askedAt.push(Date.now()); return busy(); }]]);
+  const env = { PRICE_KV: fakeKV(), PRICE_DB: priceDb() };
+  const logs = await priceTick(t, env, SLOT_10, 100 * SEC); // a late start leaves less time
+  assert.ok(askedAt.length > 1, "it did try again");
+  assert.ok(askedAt.at(-1) < SLOT_10 + 300 * SEC, "last try is inside the slot");
+  assert.equal(env.PRICE_DB.rows("prl_price").length, 0);
+  assert.equal(env.PRICE_KV.puts, 0);
+  const errors = logs.filter((l) => l.startsWith("error:"));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /price update failed:.*dexscreener http 429.*geckoterminal http 404/);
+});
+
+test("retries of the :05 tick stay clear of the difficulty tick at minute 8", async (t) => {
+  const askedAt = [];
+  useSources([["https://api.dexscreener.com/", () => { askedAt.push(Date.now()); return busy(); }]]);
+  await priceTick(t, { PRICE_KV: fakeKV(), PRICE_DB: priceDb() }, SLOT_05);
+  assert.ok(askedAt.length > 1, "it did try again");
+  assert.ok(askedAt.at(-1) < SLOT_05 + 180 * SEC, "nothing is asked, so nothing is written, from 06:08 on");
+});
+
+for (const [name, slot] of [[":10", SLOT_10], [":05", SLOT_05]]) {
+  test(`a refusal of about a minute costs the ${name} tick no reading, even when it starts with the tick`, async (t) => {
+    const openAgain = slot + (44 + 65) * SEC;
+    // Open for 25 s only, then refused again: the tries must be dense enough to hit it.
+    useSources([["https://api.dexscreener.com/", () => (Date.now() >= openAgain && Date.now() < openAgain + 25 * SEC ? dexPrice(1.47) : busy())]]);
+    const env = { PRICE_KV: fakeKV(), PRICE_DB: priceDb() };
+    await priceTick(t, env, slot);
+    assert.equal(env.PRICE_DB.rows("prl_price").length, 1);
+  });
+}
+
+// The Worker routes a tick by its exact cron string: a schedule it does not
+// know counts as a price tick, and the difficulty would silently stop updating.
+test("wrangler.toml deploys exactly the schedules the Worker routes", () => {
+  const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+  const crons = JSON.parse(toml.match(/^crons = (\[.*\])$/m)[1]);
+  assert.deepEqual(crons, [PRICE_CRON, DIFF_CRON]);
+});
+
+test("CoinGecko is asked only with an API key", async () => {
+  const gecko = ["https://api.coingecko.com/", () => ({ "wrapped-pearl": { usd: 1.45 } })];
+  const run = async (extra) => {
+    useSources([gecko]);
+    const res = await worker.fetch(new Request("https://cron.example/?run=1"), { PRICE_KV: fakeKV(), PRICE_DB: priceDb(), ...extra });
+    return { res, asked: net.calls.filter((c) => c.url.startsWith(gecko[0])).length };
+  };
+  const without = await run({});
+  assert.equal(without.asked, 0);
+  assert.equal(without.res.status, 502);
+  const withKey = await run({ COINGECKO_API_KEY: "demo" });
+  assert.equal(withKey.asked, 1);
+  assert.equal((await withKey.res.json()).source, "coingecko:wrapped-pearl");
+});
+
+test("a source that never answers does not hold up the next one", async (t) => {
+  useSources([
+    ["https://api.dexscreener.com/", () => new Promise(() => {})],
+    ["https://api.geckoterminal.com/", () => ({ data: { attributes: { token_prices: { "0x07696dcab55e62cfef953666b29fe1970518cb00": "1.46" } } } })],
+  ]);
+  const env = { PRICE_KV: fakeKV(), PRICE_DB: priceDb() };
+  await priceTick(t, env, SLOT_10);
+  const rows = env.PRICE_DB.rows("prl_price");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].source, "geckoterminal:eth");
+  assert.ok(rows[0].ts < SLOT_10 + 60 * SEC, "stored within seconds, not after a retry");
 });

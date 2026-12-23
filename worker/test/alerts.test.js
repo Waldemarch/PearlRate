@@ -209,7 +209,7 @@ test("Worker: the hourly difficulty tick checks alerts too; nothing alert-relate
   const kv = fakeKV({ prl_state: JSON.stringify({ price: { price: 0.42, ts: Date.now() - MIN } }) });
   const env = { ...envWith([{ id: "d", type: "difficulty_above", threshold: 1.1 }]), PRICE_KV: kv, PRICE_DB: fakeD1() };
   let ctx = fakeCtx();
-  await worker.scheduled({ cron: "7 * * * *" }, env, ctx);
+  await worker.scheduled({ cron: "8 * * * *" }, env, ctx);
   await ctx.done();
   assert.equal(tgCalls().length, 1);
 
