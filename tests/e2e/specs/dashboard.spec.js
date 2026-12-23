@@ -19,25 +19,25 @@ test.describe('live market data', () => {
   test('moving the price slider switches to manual; ↺ Live switches back', async ({ page }) => {
     await openApp(page);
     const net5090 = page.locator('#rows tr[data-id="5090"] td.c-net');
-    await expect(net5090).toHaveText('$1.60');
+    await expect(net5090).toHaveText('$10.17');
     await page.focus('#priceRange');
     for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
     await expect(page.locator('#priceNum')).toHaveValue('1.02');
     await expect(page.locator('#priceHint')).toContainText('Manual · market $0.92');
     await expect(page.locator('#priceTick')).toBeVisible();
-    await expect(net5090).toHaveText('$1.90');
+    await expect(net5090).toHaveText('$11.40');
     await page.click('#priceHint .golive');
     await expect(page.locator('#priceNum')).toHaveValue('0.92');
     await expect(page.locator('#priceHint')).toContainText('Live');
     await expect(page.locator('#priceTick')).toBeHidden();
-    await expect(net5090).toHaveText('$1.60');
+    await expect(net5090).toHaveText('$10.17');
   });
 
   test('typing in a number box moves its slider', async ({ page }) => {
     await openApp(page);
     await page.fill('#elecNum', '0.20');
     await expect(page.locator('#elecRange')).toHaveValue('0.2');
-    await expect(page.locator('#rows tr[data-id="5090"] td.c-net')).toHaveText('$0.37');
+    await expect(page.locator('#rows tr[data-id="5090"] td.c-net')).toHaveText('$9.02');
   });
 });
 
@@ -54,7 +54,7 @@ test.describe('table', () => {
     await row.locator('.yieldcell').click();
     await row.locator('.yieldedit').fill('');
     await page.keyboard.press('Enter');
-    await expect(row.locator('.yv')).toHaveText((4.58 * REWARD_FACTOR / 1.18).toFixed(2));
+    await expect(row.locator('.yv')).toHaveText((18.38 * REWARD_FACTOR / 1.18).toFixed(2));
     await expect(row.locator('.yieldcell')).not.toHaveClass(/custom/);
     const r3090 = page.locator('#rows tr[data-id="3090"]');
     await r3090.locator('.yieldcell').click();
@@ -71,11 +71,11 @@ test.describe('table', () => {
     await page.fill('#rows tr[data-id="3090"] .qty', '3');
     await expect(page.locator('#fGpus')).toHaveText('5');
     await expect(page.locator('#sumTitle')).toHaveText('Your fleet · 5 GPUs');
-    await expect(page.locator('#fNet')).toHaveText('$3.88');
-    await expect(page.locator('#sumNet')).toHaveText('$3.88');
+    await expect(page.locator('#fNet')).toHaveText('$28.36');
+    await expect(page.locator('#sumNet')).toHaveText('$28.36');
     // Exact figures, not each other's text: both count up, so a copy can be a cent behind.
-    for (const id of ['#fBE', '#sumBE']) await expect(page.locator(id)).toHaveText('$0.360');
-    for (const id of ['#fGrossDay', '#sumGross']) await expect(page.locator(id)).toHaveText('$9.00');
+    for (const id of ['#fBE', '#sumBE']) await expect(page.locator(id)).toHaveText('$1.374');
+    for (const id of ['#fGrossDay', '#sumGross']) await expect(page.locator(id)).toHaveText('$34.35');
     await page.selectOption('#subject', 'fleet');
     const bep = await page.locator('#sumBEP').textContent();
     await expect(page.locator('#mapTiles')).toContainText(`to ${bep} before a loss`);

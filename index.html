@@ -884,7 +884,7 @@
       <div class="gfgrid">
         <label for="gfName">Name<input id="gfName" type="text" maxlength="40" autocomplete="off" placeholder="e.g. RTX A6000" /></label>
         <label for="gfPower">Power (W)<input id="gfPower" type="number" inputmode="numeric" min="1" max="10000" step="1" placeholder="300" /></label>
-        <label for="gfYield">PRL / day @ ×1.00<input id="gfYield" type="number" inputmode="decimal" min="0" max="1000" step="0.01" placeholder="1.20" /></label>
+        <label for="gfYield">PRL / day @ ×1.00<input id="gfYield" type="number" inputmode="decimal" min="0" max="1000" step="0.01" placeholder="5.50" /></label>
       </div>
       <p class="gfnote">Yield at difficulty ×1.00 (18.1M network difficulty, 17 Jun 2026). It scales with the difficulty slider and the falling block reward exactly like the built-in cards. <span id="gfToday"></span></p>
       <p class="gferr" id="gfErr" role="alert"></p>
@@ -1097,7 +1097,7 @@
     <div class="note">
       <h3><span class="dot"></span> How the columns work</h3>
       <ul>
-        <li><strong>Yield/day</strong> — base benchmark yield ÷ difficulty multiplier × how much of the June block reward is left. Independent of token price.</li>
+        <li><strong>Yield/day</strong> — the card’s yield at ×1.00 ÷ difficulty multiplier × how much of the June block reward is left. Independent of token price.</li>
         <li><strong>Gross</strong> — yield × PRL price. Revenue before any costs.</li>
         <li><strong>Break-even rent/h</strong> — the max hourly rental a miner can pay and still profit (gross/h minus pool fee). Your pricing ceiling per card as a host.</li>
         <li><strong>Self-mine net/day</strong> — running your own card: gross minus pool fee, minus electricity.</li>
@@ -1107,12 +1107,12 @@
     <div class="note">
       <h3><span class="dot"></span> Assumptions &amp; caveats</h3>
       <ul>
-        <li>Yields from hashrate.no PRL benchmarks, scaled to the current network difficulty (18.1M · 17 Jun 2026), Pearl Research Labs PRL — not the Solana "Perle" token.</li>
+        <li>Yields follow from each card’s measured hashrate, the network difficulty and the block reward. ×1.00 is 18.1M difficulty (17 Jun 2026). Pearl Research Labs PRL — not the Solana "Perle" token.</li>
         <li id="rewardNote">Block reward: falls about 3% a month, and every yield with it.</li>
-        <li><span class="chip chip-verified">Verified*</span> &nbsp;<strong>*</strong> yield from a real hashrate.no PRL benchmark, scaled to current difficulty.</li>
-        <li><span class="chip chip-est">Estimated*</span> &nbsp;<strong>*</strong> no verified PRL benchmark — yield scaled from tensor-core throughput and shown <span class="est-yield">(italic, in parentheses)</span>. Click any yield to override it.</li>
+        <li><span class="chip chip-verified">Verified*</span> &nbsp;<strong>*</strong> hashrate and power measured by AlphaPool on its own card (Nov 2026), after the miner’s dev fee.</li>
+        <li><span class="chip chip-est">Estimated*</span> &nbsp;<strong>*</strong> median of several published hashrates, which differ by 16–48%, shown <span class="est-yield">(italic, in parentheses)</span>. Click any yield to override it.</li>
         <li>PRL trades on a thin market (SafeTrade) — paper valuations may not clear at size.</li>
-        <li>Network difficulty climbs fast (&gt;9 EH/s already). Push the slider up to stress-test.</li>
+        <li>Network hashrate climbs fast (9 EH/s in May 2026, about 95 EH/s in December). Push the slider up to stress-test.</li>
         <li>Not financial advice. DYOR.</li>
       </ul>
     </div>
@@ -1128,24 +1128,27 @@
 (function(){
   "use strict";
 
-  // Yields (PRL/day) at the current network difficulty (18,098,085 · 17 Jun 2026),
-  // i.e. the ×1.00 point, and power draw (W). Derived from hashrate.no PRL
-  // benchmarks scaled to today's difficulty.
+  const BASELINE_DIFFICULTY = 18098085;   // network difficulty at ×1.00 (17 Jun 2026)
+  const BASELINE_REWARD = 2636;           // PRL per block on that day (±1.5%)
+  // A hashrate's yield in PRL/day at ×1.00: hashes a day ÷ hashes per block × reward.
+  // A block takes difficulty × 2^48 hashes, in the TH/s that miners and pools show.
+  const yieldFromHashrate = ths => Math.round((ths*1e12*86400*BASELINE_REWARD)/(BASELINE_DIFFICULTY*2**48)*100)/100;
+  // Measured hashrate (TH/s, after the miner's dev fee) and power draw (W) — same as
+  // CARDS in worker/lib/calc.js. est: false = both measured by AlphaPool on its own
+  // card; true = median of published hashrates. Sources: AUTOMATION.md, "Card yields".
   const DEFAULT_CARDS = [
-    {id:'5090',  name:'RTX 5090',    arch:'Blackwell', yield:4.58, power:510, est:false},
-    {id:'4090',  name:'RTX 4090',    arch:'Ada',       yield:3.32, power:430, est:true },
-    {id:'5080',  name:'RTX 5080',    arch:'Blackwell', yield:2.73, power:358, est:false},
-    {id:'5070ti',name:'RTX 5070 Ti', arch:'Blackwell', yield:2.28, power:285, est:true },
-    {id:'3090',  name:'RTX 3090',    arch:'Ampere',    yield:1.62, power:320, est:false},
-    {id:'5070',  name:'RTX 5070',    arch:'Blackwell', yield:1.56, power:235, est:true },
-    {id:'4060ti',name:'RTX 4060 Ti', arch:'Ada',       yield:0.88, power:155, est:true },
-    {id:'3060',  name:'RTX 3060',    arch:'Ampere',    yield:0.55, power:160, est:true },
-  ];
+    {id:'5090',   name:'RTX 5090',    arch:'Blackwell', ths:411, power:480, est:false},
+    {id:'4090',   name:'RTX 4090',    arch:'Ada',       ths:320, power:430, est:true},
+    {id:'5080',   name:'RTX 5080',    arch:'Blackwell', ths:234, power:360, est:false},
+    {id:'5070ti', name:'RTX 5070 Ti', arch:'Blackwell', ths:190, power:264, est:false},
+    {id:'3090',   name:'RTX 3090',    arch:'Ampere',    ths:125, power:320, est:true},
+    {id:'5070',   name:'RTX 5070',    arch:'Blackwell', ths:125, power:235, est:true},
+    {id:'4060ti', name:'RTX 4060 Ti', arch:'Ada',       ths:90,  power:155, est:true},
+    {id:'3060',   name:'RTX 3060',    arch:'Ampere',    ths:45,  power:160, est:true},
+  ].map(c=>Object.assign(c, {yield:yieldFromHashrate(c.ths)}));
   // rfee / rocc / ridle: rental platform fee %, expected occupancy %, idle draw W per GPU
   // (labelled assumptions in the Rent vs mine view).
   const DEFAULTS = {price:1.45, diff:1.00, elec:0.10, fee:4, growth:5, trend:0, rfee:25, rocc:60, ridle:30};
-  const BASELINE_DIFFICULTY = 18098085;   // network difficulty at ×1.00 (17 Jun 2026)
-  const BASELINE_REWARD = 2636;           // PRL per block on that day (±1.5%)
 
   // Live polling. /api/price is a single KV read and the Worker refreshes it
   // every 5 min, so a 60 s poll (only while the tab is visible) keeps the page
@@ -1518,7 +1521,7 @@
       const custom=hasOverride(c.id), est=c.est && !custom;
       x.ybtn.classList.toggle('est-yield', est);
       x.ybtn.classList.toggle('custom', custom);
-      x.ybtn.title = c.custom ? 'Click to edit this custom GPU’s yield' : custom ? 'Your override — click to edit, clear it to restore the default' : 'Click to override with your own benchmark';
+      x.ybtn.title = c.custom ? 'Click to edit this custom GPU’s yield' : custom ? 'Your override — click to edit, clear it to restore the default' : 'From '+c.ths+' TH/s — click to override with your own benchmark';
       setVal(x.yv, r.eff, est ? fmtEst : fmtYield, o);
       setVal(x.gd, r.grossDay, money, o);
       setVal(x.gh, r.grossH, moneyH, o);

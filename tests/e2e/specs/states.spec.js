@@ -11,7 +11,7 @@ test.describe('API failure', () => {
     await expect(page.locator('#chartMsg')).toHaveText('History not set up yet (connect the D1 binding).');
     await expect(page.locator('#priceNum')).toHaveValue('1.45');
     await expect(page.locator('#diffNum')).toHaveValue('1.00');
-    await expect(page.locator('#rows tr[data-id="5090"] td.c-net')).toHaveText('$4.02');
+    await expect(page.locator('#rows tr[data-id="5090"] td.c-net')).toHaveText('$19.90');
   });
 });
 

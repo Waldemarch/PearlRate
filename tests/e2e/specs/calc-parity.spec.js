@@ -20,6 +20,7 @@ test('benchmark table and econ() match worker/lib/calc.js exactly', async ({ pag
   const pageCards = await page.evaluate(() => window.PearlRate.cards.map((c) => ({ ...c })));
   expect(pageCards).toEqual(calc.CARDS);
   expect(await page.evaluate(() => window.PearlRate.baselineDifficulty)).toBe(calc.BASELINE_DIFFICULTY);
+  await expect(page.locator('#rows tr[data-id="5090"] .yieldcell')).toHaveAttribute('title', /^From 411 TH\/s/);
 
   const cards = calc.CARDS.map((c) => [c.yield, c.power]).concat([[0, 1], [12.34, 2500]]);
   const grid = [];

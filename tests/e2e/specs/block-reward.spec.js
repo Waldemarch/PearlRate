@@ -11,8 +11,8 @@ test('today’s reward is on the page, with what it does to the yields', async (
 
 test('the PRL price where mining stops paying uses today’s reward too', async ({ page }) => {
   await openApp(page);
-  // $1.224 of electricity ÷ (4.58 × 0.8229 ÷ 1.18 × 0.96 PRL/day) = $0.399
-  await expect(page.locator('#sumBEP')).toHaveText('$0.40');
+  // $1.152 of electricity ÷ (18.38 × 0.8229 ÷ 1.18 × 0.96 PRL/day) = $0.0936
+  await expect(page.locator('#sumBEP')).toHaveText('$0.09');
 });
 
 test('the custom GPU form says how to enter what a card earns today', async ({ page }) => {
@@ -40,7 +40,7 @@ test.describe('payback', () => {
   test('the projection lets the reward keep falling', async ({ page }) => {
     await openApp(page);
     const days = Math.round(12 * 30.44);
-    const flat = 4.58 * REWARD_FACTOR * days;                       // $1,376 if today's reward lasted
+    const flat = 18.38 * REWARD_FACTOR * days;                      // $5,521 if today's reward lasted
     await expect(page.locator('#roiTiles .tile').nth(2)).toContainText('Net after 12 mo');
     const text = await page.locator('#roiTiles .tile').nth(2).locator('.tv').textContent();
     const net = Number(text.replace(/[^0-9.]/g, ''));

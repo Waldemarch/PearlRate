@@ -134,33 +134,33 @@ test("fleet_net_below uses the same maths as the dashboard (custom GPUs and yiel
   const tg = telegram();
   await runAlerts(env, market(0.92), { now: NOW, fetchImpl: tg.fetchImpl });
   assert.equal(tg.sent.length, 0);
-  await runAlerts(env, market(0.2), { now: NOW, fetchImpl: tg.fetchImpl });
+  await runAlerts(env, market(0.05), { now: NOW, fetchImpl: tg.fetchImpl });
   assert.equal(tg.sent.length, 1);
   assert.match(tg.sent[0].text, /^PearlRate alert · fleet-loss\nFleet self-mine net \(14 GPUs, \$0\.1\/kWh, pool 4%\) is −\$\d+\.\d\d\/day, below \$0\.00\/day\./);
 });
 
 test("breakeven_rent_below: the RTX 5090 ceiling vs your rate", async () => {
-  const env = envWith([{ id: "rent-5090", label: "5090 rate check", type: "breakeven_rent_below", gpu: "5090", threshold: 0.35 }]);
+  const env = envWith([{ id: "rent-5090", label: "5090 rate check", type: "breakeven_rent_below", gpu: "5090", threshold: 0.6 }]);
   const tg = telegram();
   await runAlerts(env, market(0.92), { now: NOW, fetchImpl: tg.fetchImpl });
-  const be = econ(4.58 * rewardFactor(NOW), 510, 0.92, 1.18, 4, 0.1).be;
+  const be = econ(18.38 * rewardFactor(NOW), 480, 0.92, 1.18, 4, 0.1).be;
   assert.equal(tg.sent.length, 1);
   assert.equal(tg.sent[0].text.split("\n")[1],
-    `RTX 5090 break-even rent is $${be.toFixed(3)}/h, below your $0.350/h rate: a PRL miner can't profit renting at your price.`);
+    `RTX 5090 break-even rent is $${be.toFixed(3)}/h, below your $0.600/h rate: a PRL miner can't profit renting at your price.`);
   assert.match(tg.sent[0].text, /^PearlRate alert · 5090 rate check/);
   await runAlerts(env, market(3), { now: NOW + HOUR, fetchImpl: tg.fetchImpl });   // ceiling now above the rate
   assert.equal(tg.sent.length, 2);
-  assert.match(tg.sent[1].text, /back to \$0\.\d+\/h, at or above your \$0\.350\/h rate/);
+  assert.match(tg.sent[1].text, /back to \$\d\.\d+\/h, at or above your \$0\.600\/h rate/);
 });
 
 test("the falling block reward alone can take a fleet below its threshold", async () => {
-  const env = envWith([{ id: "margin", type: "fleet_net_below", fleet: { 5090: 1 }, threshold: 1.5 }]);
+  const env = envWith([{ id: "margin", type: "fleet_net_below", fleet: { 5090: 1 }, yields: { 5090: 4.58 }, threshold: 1.5 }]);
   const tg = telegram();
   const run = (at) => runAlerts(env, market(0.92, 1.18, at), { now: at, fetchImpl: tg.fetchImpl });
-  assert.equal((await run(NOW)).results[0].value.toFixed(2), "1.60");          // same price and difficulty...
+  assert.equal((await run(NOW)).results[0].value.toFixed(2), "1.67");          // same price and difficulty...
   assert.equal(tg.sent.length, 0);
   const later = await run(Date.UTC(2027, 1, 14, 12));                          // ...three months on
-  assert.equal(later.results[0].value.toFixed(2), "1.32");
+  assert.equal(later.results[0].value.toFixed(2), "1.39");
   assert.equal(tg.sent.length, 1);
 });
 

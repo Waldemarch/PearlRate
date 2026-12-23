@@ -55,7 +55,7 @@ Opening a link **previews** the scenario: a banner says so, and nothing is writt
 
 ## Data baseline
 
-Yields from public hashrate.no benchmarks, scaled to the current network difficulty (18,098,085 · 17 Jun 2026) which is the ×1.00 point. Pearl's block reward falls about 3% a month, so every yield is also scaled by today's reward ÷ the 2,636 PRL paid on that day; Payback & ROI lets it keep falling. See [Block reward](AUTOMATION.md#block-reward). Defaults: difficulty ×1.00, electricity $0.10/kWh, pool fee 4%; PRL price is fetched live. Rent vs mine assumes a 25% platform fee, 60% occupancy and 30 W idle draw until you change them. The RTX 4090 row is an estimate (no verified PRL benchmark yet) and is flagged `est`.
+Each yield follows from the card's measured hashrate at the ×1.00 point (18,098,085 difficulty, 17 Jun 2026); sources and formula in [Card yields](AUTOMATION.md#card-yields). Pearl's block reward falls about 3% a month, so every yield is also scaled by today's reward ÷ the 2,636 PRL paid on that day; Payback & ROI lets it keep falling. See [Block reward](AUTOMATION.md#block-reward). Defaults: difficulty ×1.00, electricity $0.10/kWh, pool fee 4%; PRL price is fetched live. Rent vs mine assumes a 25% platform fee, 60% occupancy and 30 W idle draw until you change them. The RTX 5090, 5080 and 5070 Ti use AlphaPool's own measurements; the other cards are the median of published hashrates and are flagged `est`.
 
 ## Deploy
 

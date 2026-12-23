@@ -24,7 +24,7 @@ test.use({
     ...FLEET_STATE,
     qty: { ...FLEET_STATE.qty, c1: 2 },
     yields: { 4090: 3.5 },
-    rate: { 5090: 0.45 },
+    rate: { 5090: 0.8 },
     custom: [{ id: 'c1', name: '=SUM(A1), "rig"', power: 300, yield: 1.2 }],
   },
 });
@@ -60,17 +60,18 @@ test('exports parameters, every GPU and the fleet totals', async ({ page }) => {
   const r5090 = body[0];
   expect(col(r5090, 'Type')).toBe('verified');
   expect(col(r5090, 'Qty')).toBe('4');
-  expect(Number(col(r5090, 'Self-mine net $/day'))).toBeCloseTo(1.597059, 5);
-  expect(Number(col(r5090, 'Break-even rent $/h'))).toBeCloseTo(0.117544, 5);
-  expect(col(r5090, 'Your rate $/h')).toBe('0.45');
-  expect(Number(col(r5090, 'Rent only net $/day'))).toBeCloseTo(4.0968, 6);
-  expect(Number(col(r5090, 'Rent + mine idle net $/day'))).toBeCloseTo(4.764424, 5);
+  expect(Number(col(r5090, 'Self-mine net $/day'))).toBeCloseTo(10.169195, 4);
+  expect(Number(col(r5090, 'Break-even rent $/h'))).toBeCloseTo(0.471716, 5);
+  expect(col(r5090, 'Your rate $/h')).toBe('0.8');
+  expect(Number(col(r5090, 'Rent only net $/day'))).toBeCloseTo(7.92, 6);
+  expect(Number(col(r5090, 'Rent + mine idle net $/day'))).toBeCloseTo(12.016478, 4);
   expect(col(r5090, 'Best now')).toBe('Rent + mine idle');
   expect(col(body[4], 'Best now')).toBe('not offered');
   expect(col(body[4], 'Your rate $/h')).toBe('');
   expect(col(body[1], 'Type')).toBe('override');
   expect(col(body[1], 'Yield PRL/day @ ×1.00')).toBe('3.5');
-  expect(col(body[3], 'Type')).toBe('estimated');
+  expect(col(body[3], 'Type')).toBe('verified');                // RTX 5070 Ti: measured by AlphaPool
+  expect(col(body[4], 'Type')).toBe('estimated');               // RTX 3090: median of published figures
   const custom = body[8];
   expect(col(custom, 'Type')).toBe('custom');
   expect(col(custom, 'Architecture')).toBe('Custom');
