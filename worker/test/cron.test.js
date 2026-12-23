@@ -2,10 +2,11 @@
 // (scheduled + fetch), with fake KV/D1 and a stubbed fetch for the sources.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import worker from "../price-cron.js";
 import { fakeD1, fakeKV, fakeCtx, stubFetch } from "./fakes.js";
 
-const DIFF_CRON = "7 * * * *";
+const DIFF_CRON = "8 * * * *";
 const PRICE_CRON = "*/5 * * * *";
 let net, difficulty, price;
 
@@ -203,21 +204,31 @@ test("a price tick gives up before the next one is due and logs why", async (t) 
   assert.match(errors[0], /price update failed:.*dexscreener http 429.*geckoterminal http 404/);
 });
 
-test("retries of the :05 tick stay clear of the difficulty tick at minute 7", async (t) => {
+test("retries of the :05 tick stay clear of the difficulty tick at minute 8", async (t) => {
   const askedAt = [];
   useSources([["https://api.dexscreener.com/", () => { askedAt.push(Date.now()); return busy(); }]]);
   await priceTick(t, { PRICE_KV: fakeKV(), PRICE_DB: priceDb() }, SLOT_05);
   assert.ok(askedAt.length > 1, "it did try again");
-  assert.ok(askedAt.at(-1) < SLOT_05 + 120 * SEC, "nothing is asked, so nothing is written, from 06:07 on");
+  assert.ok(askedAt.at(-1) < SLOT_05 + 180 * SEC, "nothing is asked, so nothing is written, from 06:08 on");
 });
 
-test("a refusal that lasts a minute costs no reading, even when it starts with the tick", async (t) => {
-  const openAgain = SLOT_10 + (44 + 60) * SEC;
-  // Open for 25 s only, then refused again: the tries must be dense enough to hit it.
-  useSources([["https://api.dexscreener.com/", () => (Date.now() >= openAgain && Date.now() < openAgain + 25 * SEC ? dexPrice(1.47) : busy())]]);
-  const env = { PRICE_KV: fakeKV(), PRICE_DB: priceDb() };
-  await priceTick(t, env, SLOT_10);
-  assert.equal(env.PRICE_DB.rows("prl_price").length, 1);
+for (const [name, slot] of [[":10", SLOT_10], [":05", SLOT_05]]) {
+  test(`a refusal of about a minute costs the ${name} tick no reading, even when it starts with the tick`, async (t) => {
+    const openAgain = slot + (44 + 65) * SEC;
+    // Open for 25 s only, then refused again: the tries must be dense enough to hit it.
+    useSources([["https://api.dexscreener.com/", () => (Date.now() >= openAgain && Date.now() < openAgain + 25 * SEC ? dexPrice(1.47) : busy())]]);
+    const env = { PRICE_KV: fakeKV(), PRICE_DB: priceDb() };
+    await priceTick(t, env, slot);
+    assert.equal(env.PRICE_DB.rows("prl_price").length, 1);
+  });
+}
+
+// The Worker routes a tick by its exact cron string: a schedule it does not
+// know counts as a price tick, and the difficulty would silently stop updating.
+test("wrangler.toml deploys exactly the schedules the Worker routes", () => {
+  const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+  const crons = JSON.parse(toml.match(/^crons = (\[.*\])$/m)[1]);
+  assert.deepEqual(crons, [PRICE_CRON, DIFF_CRON]);
 });
 
 test("CoinGecko is asked only with an API key", async () => {

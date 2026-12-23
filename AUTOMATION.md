@@ -242,7 +242,7 @@ the prices were stored between October and December 2026.
 
 - **Retries.** When every source fails, a scheduled tick tries again every 20 s.
   It stops before the next tick is due; the `:05` tick stops earlier, before
-  minute 7, when the difficulty tick rewrites the same KV key. Each source gets
+  minute 8, when the difficulty tick rewrites the same KV key. Each source gets
   8 s to answer.
 - **Manual run.** `/?run=1` asks each source once, so it shows at once what they
   answer.
@@ -274,7 +274,7 @@ so the Cron Worker now minimises writes three ways:
   (difficulty). So a flat price costs ~48 writes/day instead of 288, and a flat
   difficulty costs ~4/day.
 - **Difficulty on its own hourly cron.** Difficulty barely moves, so it runs at
-  minute 7 each hour (`7 * * * *`) rather than every 5 min — a slot that never
+  minute 8 each hour (`8 * * * *`) rather than every 5 min — a slot that never
   collides with the `*/5` price ticks, so the two never write `prl_state` in the
   same minute. The Worker routes each schedule by `event.cron`.
 
@@ -287,7 +287,7 @@ its own, separate quota.
 
 # Network difficulty history (D1)
 
-The hourly difficulty tick (`7 * * * *`) also appends **one row per tick** to
+The hourly difficulty tick (`8 * * * *`) also appends **one row per tick** to
 D1, so the dashboard can chart the network difficulty and **measure** how fast
 it grows instead of assuming it:
 

@@ -47,10 +47,10 @@ const KV_KEY = "prl_price"; // legacy, read-only fallback
 const DIFF_KV_KEY = "prl_diff"; // legacy, read-only fallback
 
 // Cron schedules (UTC). Price polls often; difficulty moves slowly so it gets
-// its own hourly trigger. Minute 7 never coincides with the */5 price ticks,
+// its own hourly trigger. Minute 8 never coincides with the */5 price ticks,
 // so the two never read-modify-write the combined key in the same minute.
 const PRICE_CRON = "*/5 * * * *";
-const DIFF_CRON = "7 * * * *";
+const DIFF_CRON = "8 * * * *";
 
 // The price sources limit requests per IP address, and Cloudflare sends every
 // Worker's request to them from one shared address. So they refuse us (HTTP 429)
@@ -60,9 +60,9 @@ const DIFF_CRON = "7 * * * *";
 const PRICE_RETRY_EVERY_MS = 20 * 1000;
 // No try starts later than this after the tick's scheduled time, so a tick is
 // over before the next one is due. The :05 tick also has to be over before the
-// difficulty tick at minute 7, because both rewrite the combined KV key.
+// difficulty tick at minute 8, because both rewrite the combined KV key.
 const PRICE_RETRY_WINDOW_MS = 270 * 1000;
-const PRICE_RETRY_WINDOW_BEFORE_DIFF_MS = 95 * 1000;
+const PRICE_RETRY_WINDOW_BEFORE_DIFF_MS = 155 * 1000;
 const PRICE_SOURCE_TIMEOUT_MS = 8 * 1000;
 
 // Write-on-change with a heartbeat: even when the value is unchanged, refresh

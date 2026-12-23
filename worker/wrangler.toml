@@ -34,11 +34,11 @@ compatibility_date = "2025-05-29"
 account_id = "cdfddcb4b83f560a0ea11155c4a9bdc4"
 
 # Cron is UTC. Price ticks every 5 min (":00, :05, :10, ..."); difficulty moves
-# slowly so it gets its own hourly tick at minute 7 — which never lands on a */5
+# slowly so it gets its own hourly tick at minute 8 — which never lands on a */5
 # slot, so the two never write the shared KV key in the same minute. The Worker
 # routes each schedule by event.cron (see price-cron.js).
 [triggers]
-crons = ["*/5 * * * *", "7 * * * *"]
+crons = ["*/5 * * * *", "8 * * * *"]
 
 # Keep the Worker's logs (dashboard: this Worker > Logs), so a tick that stored
 # nothing can be explained afterwards: each failed try logs what every price
