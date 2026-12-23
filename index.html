@@ -884,9 +884,9 @@
       <div class="gfgrid">
         <label for="gfName">Name<input id="gfName" type="text" maxlength="40" autocomplete="off" placeholder="e.g. RTX A6000" /></label>
         <label for="gfPower">Power (W)<input id="gfPower" type="number" inputmode="numeric" min="1" max="10000" step="1" placeholder="300" /></label>
-        <label for="gfYield">PRL / day @ ×1.00<input id="gfYield" type="number" inputmode="decimal" min="0" max="1000" step="0.01" placeholder="1.20" /></label>
+        <label for="gfYield">PRL / day @ ×1.00<input id="gfYield" type="number" inputmode="decimal" min="0" max="1000" step="0.01" placeholder="5.50" /></label>
       </div>
-      <p class="gfnote">Yield at difficulty ×1.00 (18.1M network difficulty), e.g. from your own benchmark or hashrate.no. It scales with the difficulty slider exactly like the built-in cards.</p>
+      <p class="gfnote">Yield at difficulty ×1.00 (18.1M network difficulty, 17 Jun 2026). It scales with the difficulty slider and the falling block reward exactly like the built-in cards. <span id="gfToday"></span></p>
       <p class="gferr" id="gfErr" role="alert"></p>
       <div class="gfact"><button type="submit" class="btn primary" id="gfSave">Add GPU</button><button type="button" class="btn" id="gfCancel">Cancel</button><button type="button" class="btn danger" id="gfRemove" hidden>Remove GPU</button></div>
     </form>
@@ -993,7 +993,7 @@
       <div class="ahead">
         <div>
           <h3><span class="dot"></span> Payback &amp; ROI</h3>
-          <p class="asub">When the hardware pays for itself as difficulty keeps growing. Starts from the price and difficulty above; a card switches off on days it would mine at a loss.</p>
+          <p class="asub">When the hardware pays for itself as difficulty keeps growing and the block reward keeps falling. Starts from the price and difficulty above; a card switches off on days it would mine at a loss.</p>
         </div>
         <div class="seg" id="roiHorizon" role="group" aria-label="Horizon">
           <button type="button" data-h="6">6 mo</button><button type="button" data-h="12">12 mo</button><button type="button" data-h="24">24 mo</button>
@@ -1097,7 +1097,7 @@
     <div class="note">
       <h3><span class="dot"></span> How the columns work</h3>
       <ul>
-        <li><strong>Yield/day</strong> — base benchmark yield ÷ difficulty multiplier. Fixed by hardware, independent of token price.</li>
+        <li><strong>Yield/day</strong> — the card’s yield at ×1.00 ÷ difficulty multiplier × how much of the June block reward is left. Independent of token price.</li>
         <li><strong>Gross</strong> — yield × PRL price. Revenue before any costs.</li>
         <li><strong>Break-even rent/h</strong> — the max hourly rental a miner can pay and still profit (gross/h minus pool fee). Your pricing ceiling per card as a host.</li>
         <li><strong>Self-mine net/day</strong> — running your own card: gross minus pool fee, minus electricity.</li>
@@ -1107,11 +1107,12 @@
     <div class="note">
       <h3><span class="dot"></span> Assumptions &amp; caveats</h3>
       <ul>
-        <li>Yields from hashrate.no PRL benchmarks, scaled to the current network difficulty (18.1M · 17 Jun 2026), Pearl Research Labs PRL — not the Solana "Perle" token.</li>
-        <li><span class="chip chip-verified">Verified*</span> &nbsp;<strong>*</strong> yield from a real hashrate.no PRL benchmark, scaled to current difficulty.</li>
-        <li><span class="chip chip-est">Estimated*</span> &nbsp;<strong>*</strong> no verified PRL benchmark — yield scaled from tensor-core throughput and shown <span class="est-yield">(italic, in parentheses)</span>. Click any yield to override it.</li>
+        <li>Yields follow from each card’s measured hashrate, the network difficulty and the block reward. ×1.00 is 18.1M difficulty (17 Jun 2026). Pearl Research Labs PRL — not the Solana "Perle" token.</li>
+        <li id="rewardNote">Block reward: falls about 3% a month, and every yield with it.</li>
+        <li><span class="chip chip-verified">Verified*</span> &nbsp;<strong>*</strong> hashrate and power measured by AlphaPool on its own card (Nov 2026), after the miner’s dev fee.</li>
+        <li><span class="chip chip-est">Estimated*</span> &nbsp;<strong>*</strong> median of several published hashrates, which differ by 16–48%, shown <span class="est-yield">(italic, in parentheses)</span>. Click any yield to override it.</li>
         <li>PRL trades on a thin market (SafeTrade) — paper valuations may not clear at size.</li>
-        <li>Network difficulty climbs fast (&gt;9 EH/s already). Push the slider up to stress-test.</li>
+        <li>Network hashrate climbs fast (9 EH/s in May 2026, about 95 EH/s in December). Push the slider up to stress-test.</li>
         <li>Not financial advice. DYOR.</li>
       </ul>
     </div>
@@ -1127,23 +1128,27 @@
 (function(){
   "use strict";
 
-  // Yields (PRL/day) at the current network difficulty (18,098,085 · 17 Jun 2026),
-  // i.e. the ×1.00 point, and power draw (W). Derived from hashrate.no PRL
-  // benchmarks scaled to today's difficulty.
+  const BASELINE_DIFFICULTY = 18098085;   // network difficulty at ×1.00 (17 Jun 2026)
+  const BASELINE_REWARD = 2636;           // PRL per block on that day (±1.5%)
+  // A hashrate's yield in PRL/day at ×1.00: hashes a day ÷ hashes per block × reward.
+  // A block takes difficulty × 2^48 hashes, in the TH/s that miners and pools show.
+  const yieldFromHashrate = ths => Math.round((ths*1e12*86400*BASELINE_REWARD)/(BASELINE_DIFFICULTY*2**48)*100)/100;
+  // Measured hashrate (TH/s, after the miner's dev fee) and power draw (W) — same as
+  // CARDS in worker/lib/calc.js. est: false = both measured by AlphaPool on its own
+  // card; true = median of published hashrates. Sources: AUTOMATION.md, "Card yields".
   const DEFAULT_CARDS = [
-    {id:'5090',  name:'RTX 5090',    arch:'Blackwell', yield:4.58, power:510, est:false},
-    {id:'4090',  name:'RTX 4090',    arch:'Ada',       yield:3.32, power:430, est:true },
-    {id:'5080',  name:'RTX 5080',    arch:'Blackwell', yield:2.73, power:358, est:false},
-    {id:'5070ti',name:'RTX 5070 Ti', arch:'Blackwell', yield:2.28, power:285, est:true },
-    {id:'3090',  name:'RTX 3090',    arch:'Ampere',    yield:1.62, power:320, est:false},
-    {id:'5070',  name:'RTX 5070',    arch:'Blackwell', yield:1.56, power:235, est:true },
-    {id:'4060ti',name:'RTX 4060 Ti', arch:'Ada',       yield:0.88, power:155, est:true },
-    {id:'3060',  name:'RTX 3060',    arch:'Ampere',    yield:0.55, power:160, est:true },
-  ];
+    {id:'5090',   name:'RTX 5090',    arch:'Blackwell', ths:411, power:480, est:false},
+    {id:'4090',   name:'RTX 4090',    arch:'Ada',       ths:320, power:430, est:true},
+    {id:'5080',   name:'RTX 5080',    arch:'Blackwell', ths:234, power:360, est:false},
+    {id:'5070ti', name:'RTX 5070 Ti', arch:'Blackwell', ths:190, power:264, est:false},
+    {id:'3090',   name:'RTX 3090',    arch:'Ampere',    ths:125, power:320, est:true},
+    {id:'5070',   name:'RTX 5070',    arch:'Blackwell', ths:125, power:235, est:true},
+    {id:'4060ti', name:'RTX 4060 Ti', arch:'Ada',       ths:90,  power:155, est:true},
+    {id:'3060',   name:'RTX 3060',    arch:'Ampere',    ths:45,  power:160, est:true},
+  ].map(c=>Object.assign(c, {yield:yieldFromHashrate(c.ths)}));
   // rfee / rocc / ridle: rental platform fee %, expected occupancy %, idle draw W per GPU
   // (labelled assumptions in the Rent vs mine view).
   const DEFAULTS = {price:1.45, diff:1.00, elec:0.10, fee:4, growth:5, trend:0, rfee:25, rocc:60, ridle:30};
-  const BASELINE_DIFFICULTY = 18098085;   // network difficulty at ×1.00 (17 Jun 2026)
 
   // Live polling. /api/price is a single KV read and the Worker refreshes it
   // every 5 min, so a 60 s poll (only while the tab is visible) keeps the page
@@ -1294,6 +1299,18 @@
   // ---- economics ----
   function baseYield(c){ const o=S.yields[c.id]; return (typeof o==='number'&&isFinite(o))?o:c.yield; }
   function hasOverride(id){ const o=S.yields[id]; return typeof o==='number' && isFinite(o); }
+  // Pearl pays less for every block: reward(h) = S·H / ((h+H)(h+H−1)) PRL, about
+  // 3% less each month. The page can't see the chain, so the height comes from the
+  // date: counted from a known block at ~190 s each, within 1% of the reward of
+  // every block checked from Aug to Dec 2026. See AUTOMATION.md, "Block reward".
+  const SUPPLY = 2.1e9, HALF_HEIGHT = 650226, BLOCK_S = 190;
+  const REF_HEIGHT = 160824, REF_TS = Date.UTC(2026, 11, 23, 8, 15);
+  function blockReward(height){ return (SUPPLY*HALF_HEIGHT)/((height+HALF_HEIGHT)*(height+HALF_HEIGHT-1)); }
+  function rewardAt(ts){ return blockReward(Math.max(1, REF_HEIGHT+Math.floor((ts-REF_TS)/1000/BLOCK_S))); }
+  const rewardFactor = ts => rewardAt(ts)/BASELINE_REWARD;   // stated yield × this = its worth at ts
+  function yieldNow(c){ return baseYield(c)*rewardFactor(Date.now()); }   // PRL/day at ×1.00, at today's reward
+  // The other way round: what turns today's PRL/day into a stated (×1.00, 17 Jun) yield.
+  const toStated = () => Math.max(0.01,S.diff)/rewardFactor(Date.now());
   // The core maths, pure. worker/lib/calc.js holds the cron Worker's copy (for
   // Telegram alerts); tests/e2e/specs/calc-parity.spec.js keeps the two equal.
   function econ(baseYieldPerDay, power, P, Dmult, feePct, elec){
@@ -1307,7 +1324,7 @@
     const bePrice=(eff>0 && F<1) ? elecDay/(eff*(1-F)) : Infinity;  // PRL price where net = 0
     return {eff, grossDay, grossH, be, net, bePrice};
   }
-  function calc(c, P){ return econ(baseYield(c), c.power, P, S.diff, S.fee, S.elec); }
+  function calc(c, P){ return econ(yieldNow(c), c.power, P, S.diff, S.fee, S.elec); }
 
   // ---- rent vs self-mine ----
   // Per card and day each strategy is a straight line in the PRL price P:
@@ -1316,7 +1333,7 @@
   //   rent  = r·24o·(1−pf) − eL·24o − eI·24(1−o)       rented hours, idle the rest
   //   combo = r·24o·(1−pf) − eL·24  + m(P)·24(1−o)       mine whenever not rented
   //   self  = m(P)·24 − eL·24                           = calc().net
-  // where m(P) = yield/D·(1−pool fee)·P / 24 is mining income per hour.
+  // where m(P) = yieldNow/D·(1−pool fee)·P / 24 is mining income per hour.
   // A card runs at full power rented or mining, so occupancy cancels between
   // combo and self: self-mining wins exactly when the break-even rent/h
   // exceeds your rate after the platform fee.
@@ -1326,7 +1343,7 @@
   function rateOf(id){ const v=S.rate[id]; return (typeof v==='number' && v>0) ? v : 0; }
   function rentLines(c, rate){
     const D=Math.max(0.01,S.diff), F=clamp01(S.fee/100);
-    const k=baseYield(c)/D*(1-F);                       // $/day per $1 of PRL price, after the pool fee
+    const k=yieldNow(c)/D*(1-F);                        // $/day per $1 of PRL price, after the pool fee
     const eL=(c.power/1000)*S.elec, eI=(Math.max(0,S.ridle)/1000)*S.elec;
     const self={a:-24*eL, b:k};
     if(!(rate>0)) return {offered:false, rent:self, combo:self, self};
@@ -1466,6 +1483,7 @@
     inp.value=String(baseYield(c)); inp.placeholder=String(c.yield);
     inp.setAttribute('aria-label', c.custom ? c.name+' yield, PRL/day at ×1.00 difficulty'
                                             : c.name+' base yield, PRL/day at ×1.00 difficulty — clear to restore '+c.yield);
+    inp.title='Today’s PRL/day × '+toStated().toFixed(2)+' = PRL/day at ×1.00';
     const cap=document.createElement('span');
     cap.className='yieldcap'; cap.textContent=c.custom ? 'PRL/day @ ×1.00' : 'PRL/day @ ×1.00 · clear = default';
     td.classList.add('editing'); td.appendChild(inp); td.appendChild(cap);
@@ -1503,7 +1521,7 @@
       const custom=hasOverride(c.id), est=c.est && !custom;
       x.ybtn.classList.toggle('est-yield', est);
       x.ybtn.classList.toggle('custom', custom);
-      x.ybtn.title = c.custom ? 'Click to edit this custom GPU’s yield' : custom ? 'Your override — click to edit, clear it to restore the default' : 'Click to override with your own benchmark';
+      x.ybtn.title = c.custom ? 'Click to edit this custom GPU’s yield' : custom ? 'Your override — click to edit, clear it to restore the default' : 'From '+c.ths+' TH/s — click to override with your own benchmark';
       setVal(x.yv, r.eff, est ? fmtEst : fmtYield, o);
       setVal(x.gd, r.grossDay, money, o);
       setVal(x.gh, r.grossH, moneyH, o);
@@ -1522,10 +1540,19 @@
     setVal(fNet, tNet, money, o);
     fNet.classList.toggle('pos', tNet>=0);
     fNet.classList.toggle('neg', tNet<0);
+    renderReward();
     renderSummary(o);
     updateTicks();
     drawChart();
     drawAnalysis();
+  }
+
+  // The reward behind these figures, and how to enter a yield measured today.
+  function renderReward(){
+    const R=rewardAt(Date.now()), down=1-R/BASELINE_REWARD;
+    $('#rewardNote').textContent='Block reward: about '+fmtNum(R,0)+' PRL now, '+fmtNum(BASELINE_REWARD,0)+' PRL when the yields were stated (17 Jun 2026), so every yield is counted '+
+      pctTxt(Math.abs(down))+(down>=0?' lower':' higher')+'. It keeps falling about 3% a month.';
+    $('#gfToday').textContent='To enter what the GPU earns today, multiply its PRL/day by '+toStated().toFixed(2)+'.';
   }
 
   // ---- summary: headline numbers for the fleet (or 1× the top card while it's empty) ----
@@ -2477,12 +2504,12 @@
     const c=(subjectSel!=='fleet' && cardById(subjectSel)) || cardById('5090');
     return {items:[{c, q:1}], fleet:false, fallback:subjectSel==='fleet', label:'1× '+c.name};
   }
-  // Net/day is linear in P/D: net = A·P/D − E, with A = PRL/day at ×1 after the
+  // Net/day is linear in P/D: net = A·P/D − E, with A = PRL/day at ×1 today after the
   // pool fee and E = electricity $/day.
   function subjectAE(items){
     const F=Math.min(1,Math.max(0,S.fee/100));
     let A=0, E=0;
-    items.forEach(({c,q})=>{ A+=q*baseYield(c)*(1-F); E+=q*(c.power/1000)*24*S.elec; });
+    items.forEach(({c,q})=>{ A+=q*yieldNow(c)*(1-F); E+=q*(c.power/1000)*24*S.elec; });
     return {A, E};
   }
   function renderSubjectOptions(){
@@ -2738,20 +2765,20 @@
     S.horizon=Number(b.dataset.h); persist(); drawRoi(subject());
   });
 
-  // Day-by-day: difficulty and price compound monthly; each card only runs on
-  // days its net is positive (a rational miner switches a losing card off).
+  // Day-by-day: difficulty and price compound monthly and the block reward falls
+  // on Pearl's own schedule; each card only runs on days its net is positive (a rational miner switches a losing card off).
   function simulate(sub, growthPct, days){
     const F=Math.min(1,Math.max(0,S.fee/100));
-    const gm=1+growthPct/100, pm=1+S.trend/100, P0=S.price, D0=Math.max(0.01,S.diff);
+    const gm=1+growthPct/100, pm=1+S.trend/100, P0=S.price, D0=Math.max(0.01,S.diff), now=Date.now();
     const cards=sub.items.map(({c,q})=>({q, y:baseYield(c)*(1-F), e:(c.power/1000)*24*S.elec}));
     const cost=sub.items.reduce((t,{c,q})=>t+q*costOf(c.id),0);
     const cum=new Float64Array(days+1), daily=new Float64Array(days+1), Ps=new Float64Array(days+1), Ds=new Float64Array(days+1);
     let run=-cost, pay = cost<=0 ? 0 : -1;
     cum[0]=run; Ps[0]=P0; Ds[0]=D0;
     for(let t=1;t<=days;t++){
-      const m=(t-0.5)/MONTH_DAYS, D=D0*Math.pow(gm,m), P=P0*Math.pow(pm,m);
+      const m=(t-0.5)/MONTH_DAYS, D=D0*Math.pow(gm,m), P=P0*Math.pow(pm,m), R=rewardFactor(now+(t-0.5)*864e5);
       let dn=0;
-      for(let i=0;i<cards.length;i++){ const n=cards[i].y*P/D-cards[i].e; if(n>0) dn+=cards[i].q*n; }
+      for(let i=0;i<cards.length;i++){ const n=cards[i].y*R*P/D-cards[i].e; if(n>0) dn+=cards[i].q*n; }
       run+=dn; cum[t]=run; daily[t]=dn; Ps[t]=P; Ds[t]=D;
       if(pay<0 && run>=0) pay=t;
     }
@@ -3309,6 +3336,8 @@
       ['PRL price (USDT)', S.price], ['PRL price mode', S.live.price ? 'live' : 'manual'],
       ['Network difficulty ×', S.diff], ['Difficulty mode', S.live.diff ? 'live' : 'manual'],
       ['Difficulty at ×1.00', BASELINE_DIFFICULTY],
+      ['Block reward PRL (estimated from the date)', rewardAt(Date.now())],
+      ['Block reward PRL when yields were stated (17 Jun 2026)', BASELINE_REWARD],
       ['Electricity $/kWh', S.elec], ['Pool fee %', S.fee],
       ['Rental platform fee % (assumption)', S.rfee], ['Expected occupancy %', S.rocc], ['Idle draw W per GPU', S.ridle],
       ['Scenario link', scenarioUrl()],
@@ -3407,6 +3436,7 @@
   window.PearlRate = Object.freeze({
     version: 1,
     baselineDifficulty: BASELINE_DIFFICULTY,
+    rewardFactor,
     cards: Object.freeze(DEFAULT_CARDS.map(c=>Object.freeze(Object.assign({}, c)))),
     econ
   });

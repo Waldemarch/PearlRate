@@ -13,7 +13,7 @@
 //
 // Rule format and examples: AUTOMATION.md -> "Telegram alerts".
 
-import { CARDS, econ, cardById } from "./calc.js";
+import { CARDS, econ, cardById, rewardFactor } from "./calc.js";
 
 export const RULES_KV_KEY = "alert_rules";
 export const STATE_KV_KEY = "alert_state";
@@ -124,8 +124,8 @@ const rate = (v) => money(v, v >= 10 ? 2 : 3) + "/h";
 const usdP = (v) => "$" + v.toFixed(v >= 1 ? 2 : 4);
 
 // Current value of a rule's measure, its scale (for the default margin) and how to say it.
-export function evaluateRule(rule, m) {
-  const { price: P, mult: D } = m;
+export function evaluateRule(rule, m, now = Date.now()) {
+  const { price: P, mult: D } = m, R = rewardFactor(now);
   let value, scale, what, unit;
   switch (rule.type) {
     case "price_below":
@@ -136,7 +136,7 @@ export function evaluateRule(rule, m) {
     case "fleet_net_below": {
       let net = 0, gross = 0, gpus = 0;
       for (const it of rule.items) {
-        const r = econ(it.yield, it.power, P, D, rule.fee, rule.elec);
+        const r = econ(it.yield * R, it.power, P, D, rule.fee, rule.elec);
         net += r.net * it.qty; gross += r.grossDay * it.qty; gpus += it.qty;
       }
       value = net; scale = Math.max(Math.abs(rule.threshold), gross);
@@ -145,7 +145,7 @@ export function evaluateRule(rule, m) {
       break;
     }
     case "breakeven_rent_below":
-      value = econ(rule.gpu.yield, rule.gpu.power, P, D, rule.fee, 0).be; scale = rule.threshold;
+      value = econ(rule.gpu.yield * R, rule.gpu.power, P, D, rule.fee, 0).be; scale = rule.threshold;
       what = `${rule.gpu.name} break-even rent`; unit = rate; break;
     default:
       throw new Error("unknown rule type " + rule.type);
@@ -236,7 +236,7 @@ export async function runAlerts(env, market, { now = Date.now(), fetchImpl = glo
     if (st && st.sig !== rule.sig) { delete state.rules[rule.id]; st = null; dirty = true; }
     st = st || { sig: rule.sig, on: false, at: 0, sent: 0, n: false };
     if (!rule.enabled) { results.push({ id: rule.id, disabled: true }); continue; }
-    const ev = evaluateRule(rule, market);
+    const ev = evaluateRule(rule, market, now);
     const on = st.on ? !ev.cleared : ev.breach;
     const r = { id: rule.id, value: ev.value, threshold: rule.threshold, on, was: st.on };
     results.push(r);

@@ -18,6 +18,9 @@ const DAY = 864e5;
 const PRICE = 0.92;
 const DIFF = { mult: 1.18, difficulty: 21355740, baseline: 18098085 };
 const BASELINE_DIFFICULTY = 18098085;
+// PRL per block at NOW (2,169.28) ÷ on 17 Jun 2026 (2,636), worked out by hand:
+// every stated yield is worth this much less on the fixture's date.
+const REWARD_FACTOR = 0.822943;
 
 // Deterministic PRNG so every run sees the same price history.
 function rng(seed) {
@@ -147,5 +150,5 @@ const savedState = (page) => page.evaluate(() => JSON.parse(localStorage.getItem
 
 module.exports = {
   test, expect, openApp, preparePage, savedState, num,
-  NOW, DAY, PRICE, DIFF, BASELINE_DIFFICULTY, FLEET_STATE, priceHistory, diffHistory, json,
+  NOW, REWARD_FACTOR, DAY, PRICE, DIFF, BASELINE_DIFFICULTY, FLEET_STATE, priceHistory, diffHistory, json,
 };

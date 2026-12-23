@@ -4,7 +4,7 @@
 // the Worker module, figure by figure, for exact equality.
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { test, expect, openApp, FLEET_STATE } = require('../fixtures');
+const { test, expect, openApp, FLEET_STATE, NOW, REWARD_FACTOR } = require('../fixtures');
 
 const loadCalc = () => import(pathToFileURL(path.join(__dirname, '..', '..', '..', 'worker', 'lib', 'calc.js')).href);
 
@@ -20,6 +20,7 @@ test('benchmark table and econ() match worker/lib/calc.js exactly', async ({ pag
   const pageCards = await page.evaluate(() => window.PearlRate.cards.map((c) => ({ ...c })));
   expect(pageCards).toEqual(calc.CARDS);
   expect(await page.evaluate(() => window.PearlRate.baselineDifficulty)).toBe(calc.BASELINE_DIFFICULTY);
+  await expect(page.locator('#rows tr[data-id="5090"] .yieldcell')).toHaveAttribute('title', /^From 411 TH\/s/);
 
   const cards = calc.CARDS.map((c) => [c.yield, c.power]).concat([[0, 1], [12.34, 2500]]);
   const grid = [];
@@ -43,13 +44,24 @@ test('benchmark table and econ() match worker/lib/calc.js exactly', async ({ pag
   expect(examples, `${mismatches} mismatching figures`).toEqual([]);
 });
 
+// The block reward falls with time, so both copies must agree on any date.
+test('the block reward factor matches worker/lib/calc.js on every date', async ({ page }) => {
+  const calc = await loadCalc();
+  await openApp(page);
+  const dates = [Date.UTC(2025, 0, 1), Date.UTC(2026, 5, 17)];
+  for (let i = 0; i < 400; i++) dates.push(Date.UTC(2026, 10, 1) + i * 3.7 * 864e5 + i * 1234567);
+  const fromPage = await page.evaluate((ts) => ts.map((t) => window.PearlRate.rewardFactor(t)), dates);
+  expect(fromPage).toEqual(dates.map(calc.rewardFactor));
+  expect(calc.rewardFactor(NOW)).toBeCloseTo(REWARD_FACTOR, 6);
+});
+
 test.describe('fleet totals', () => {
   test.use({ seedState: FLEET_STATE });
 
   test('the Worker’s fleet maths reproduces the table’s fleet row', async ({ page }) => {
     const calc = await loadCalc();
     await openApp(page);
-    const items = Object.entries(FLEET_STATE.qty).map(([id, qty]) => ({ ...calc.cardById(id), qty }));
+    const items = Object.entries(FLEET_STATE.qty).map(([id, qty]) => ({ ...calc.cardById(id), yield: calc.cardById(id).yield * calc.rewardFactor(NOW), qty }));
     const t = calc.fleetEcon(items, 0.92, 1.18, FLEET_STATE.fee, FLEET_STATE.elec);
     await expect(page.locator('#fGpus')).toHaveText(String(t.gpus));
     await expect(page.locator('#fNet')).toHaveText('$' + t.net.toFixed(2));

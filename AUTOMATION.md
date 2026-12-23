@@ -182,8 +182,80 @@ difficulty, 8,000,000, as the network's 67.7M, which overstated yields about
 `BASELINE_DIFFICULTY` is the ×1.00 point — the difficulty the table yields are
 stated at. It's anchored to the **confirmed current value `18,098,085`
 (17 Jun 2026)**, so the live multiplier reads ≈×1.00 today and climbs as the
-network grows. To re-anchor the calculator to a newer snapshot, restate the
-table yields at that difficulty and set `BASELINE_DIFFICULTY=...` to match.
+network grows. To re-anchor the calculator to a newer snapshot, set
+`BASELINE_DIFFICULTY=...` and `BASELINE_REWARD` (below) to that day's values; the
+table yields follow from them. Yields people typed in (overrides, custom GPUs,
+alert rules) don't, so they'd have to be restated.
+
+## Card yields
+
+The table stores a hashrate per card. The yield at ×1.00 follows from it:
+
+```
+PRL/day = TH/s × 1e12 × 86,400 × BASELINE_REWARD ÷ (BASELINE_DIFFICULTY × 2^48)
+```
+
+So 1 TH/s is 0.0447 PRL/day at ×1.00. The 2^48 hashes per unit of difficulty come
+from AlphaPool's own figures (network hashrate, difficulty and block time). On
+23 Dec 2026 the result is within 4% of its calculator and 3% of WhatToMine's
+PRL/day for an RTX 4090.
+
+| Card | TH/s | W | Basis |
+|---|---|---|---|
+| RTX 5090 | 411 | 480 | measured by AlphaPool |
+| RTX 5080 | 234 | 360 | measured by AlphaPool |
+| RTX 5070 Ti | 190 | 264 | measured by AlphaPool |
+| RTX 4090 | 320 | 430 | median of 9 sources: 236–348 TH/s, 280–450 W |
+| RTX 3090 | 125 | 320 | median of 4 sources: 120–141 TH/s, 326–349 W |
+| RTX 5070 | 125 | 235 | median of 3 sources: 118–145 TH/s, 200 W (one source) |
+| RTX 4060 Ti | 90 | 155 | median of 5 sources: 82–95 TH/s, 108–165 W |
+| RTX 3060 | 45 | 160 | median of 4 sources: 41–54 TH/s, 70–170 W |
+
+- **Measured:** AlphaPool's fleet test of 6 Nov 2026 on its own cards, 40 minutes
+  per miner ([Get Started](https://pearl.alphapool.tech/#setup)). The figure is the
+  median of four miners after their dev fee, at the wattage the test lists.
+- **Median (`est`):** one figure per source, less a 2% dev fee, to the nearest
+  5 TH/s. Sources: [Red PeaRL](https://redpearlminer.com/pearl-hashrate),
+  [hashrate.no](https://www.hashrate.no/coins/PRL/benchmarks),
+  [WhatToMine](https://whattomine.com/coins/469-prl-pearl),
+  [Pearl Fortune](https://github.com/pearlfortune/pearl-miner),
+  [azminer](https://github.com/azminer-app/azminer/releases),
+  [KRig and Kryptex](https://github.com/kryptex/krig-miner),
+  [AlphaMiner](https://pearlcoinguide.com/pearl-hashrate-by-gpu/) and
+  [Oyster](https://www.oysterpool.com/). They were read in search results in
+  Dec 2026, not on the sites themselves. The wattages are the table's earlier ones.
+- **To update a card,** change `ths` and `power` in `index.html` and
+  `worker/lib/calc.js`, and the figures in `worker/test/yields.test.js`.
+
+Until 23 Dec 2026 the table held yields about 3.5–4.6 times too low. They were
+earned in May 2026 and had been divided by 7.24 to bring them to ×1.00, on the
+assumption that difficulty was 2.5M in May. The page itself put the network above
+9 EH/s then, a difficulty of at least 6M. That explains a factor of about 2.5;
+faster miners since May may explain the rest.
+
+## Block reward
+
+A card's yield also depends on what a block pays, and Pearl pays less for every
+block:
+
+```
+reward(h) = 2.1e9 · 650,226 / ((h + 650,226)(h + 650,225)) PRL
+yield     = stated yield ÷ difficulty multiplier × reward now ÷ BASELINE_REWARD
+```
+
+That is about 3% less each month: 2,636 PRL on 17 Jun 2026, 2,076 PRL on
+23 Dec 2026. Nothing fetches it. The height comes from the date, counted from a
+known block (160,824 on 23 Dec 2026, 08:15 UTC) at 190 s a block. Against the 100
+blocks AlphaPool paid from Aug to Dec 2026 the formula is within 0.02% and the
+date-based reward at most 0.7% off.
+
+- `BASELINE_REWARD` (2,636) is the reward the table yields were earned at. No
+  source has the exact height of 17 Jun 2026: it's interpolated between about
+  2,700 PRL on 1 Jun and block 95,563 (2,455 PRL) on 4 Aug, so ±1.5%.
+- Once a year or so, compare the page's figure (Assumptions & caveats) with
+  `coins[0].reward` in AlphaPool's `/api/stats`. If it's more than 1% off, set
+  `REF_HEIGHT` and `REF_TS` to a recent block.
+- The constants live in `index.html` and `worker/lib/calc.js`; change both.
 
 ## Mac mini updater
 
@@ -409,10 +481,14 @@ If both exist, `ALERT_RULES` wins. Never put any of these in `[vars]` in
 | `margin` | optional | hysteresis, in the threshold's unit: an alert clears only once the value is past `threshold ± margin` (default 2 % of the threshold; for fleet rules 2 % of the fleet's gross $/day) |
 | `enabled` | optional | `false` keeps the rule but never fires it |
 | `fleet` | `fleet_net_below` | `{"<card id>": qty}` with ids `5090 4090 5080 5070ti 3090 5070 4060ti 3060` |
-| `custom` | `fleet_net_below` | extra GPUs: `[{"name","power" (W),"yield" (PRL/day at ×1.00),"qty"}]` |
-| `yields` | `fleet_net_below` | your benchmark overrides: `{"<card id>": PRL/day at ×1.00}` |
+| `custom` | `fleet_net_below` | extra GPUs: `[{"name","power" (W),"yield" (PRL/day at ×1.00, 17 Jun 2026),"qty"}]` |
+| `yields` | `fleet_net_below` | your benchmark overrides: `{"<card id>": PRL/day at ×1.00, 17 Jun 2026}` |
 | `elec`, `fee` | `fleet_net_below` | $/kWh (default 0.10) and pool fee % (default 4) |
 | `gpu` | `breakeven_rent_below` | a card id, or `{"name","power","yield"}`; optional `yield` override and `fee` (pool %, default 4) |
+
+Yields in a rule are scaled by the difficulty and by the
+[block reward](#block-reward), like the page's. To enter what a card earns today,
+multiply it by the number shown in the page's **Add GPU** form.
 
 Example `alert-rules.json`:
 
@@ -420,11 +496,11 @@ Example `alert-rules.json`:
 [
   { "id": "fleet-loss", "label": "Fleet mining at a loss", "type": "fleet_net_below", "threshold": 0,
     "fleet": { "5090": 4, "3090": 6, "3060": 2 }, "elec": 0.10, "fee": 4,
-    "custom": [{ "name": "A6000", "power": 300, "yield": 1.2, "qty": 2 }] },
+    "custom": [{ "name": "A6000", "power": 300, "yield": 5.5, "qty": 2 }] },
   { "id": "price-low", "type": "price_below", "threshold": 0.50 },
   { "id": "price-high", "type": "price_above", "threshold": 2.00, "cooldown_h": 12 },
   { "id": "rent-5090", "label": "5090 rate too high for miners", "type": "breakeven_rent_below",
-    "gpu": "5090", "threshold": 0.35, "fee": 4 },
+    "gpu": "5090", "threshold": 0.20, "fee": 4 },
   { "id": "difficulty", "type": "difficulty_above", "threshold": 1.50 }
 ]
 ```
@@ -433,14 +509,14 @@ Messages look like:
 
 ```
 PearlRate alert · Fleet mining at a loss
-Fleet self-mine net (14 GPUs, $0.1/kWh, pool 4%) is −$3.20/day, below $0.00/day.
-PRL $0.2100 · difficulty ×1.32
+Fleet self-mine net (14 GPUs, $0.1/kWh, pool 4%) is −$3.03/day, below $0.00/day.
+PRL $0.1200 · difficulty ×1.32
 ```
 
 The maths is the dashboard's own. `worker/lib/calc.js` holds the Worker's copy
 of `index.html`'s `calc()` and benchmark table, and CI (`calc-parity.spec.js`)
 evaluates the page's maths in a browser and requires every figure to match
-exactly over a grid of inputs. If you change a yield or a formula, change both.
+exactly over a grid of inputs and dates. If you change a hashrate or a formula, change both.
 
 ## 4. How it behaves (and what it costs)
 
