@@ -1,5 +1,5 @@
 // Custom GPUs: add, use everywhere a built-in card is used, edit, remove, persist.
-const { test, expect, openApp, savedState, FLEET_STATE } = require('../fixtures');
+const { test, expect, openApp, savedState, FLEET_STATE, REWARD_FACTOR } = require('../fixtures');
 const { contrastViolations } = require('../audit');
 
 async function addGpu(page, name, power, yld) {
@@ -20,16 +20,16 @@ test('a custom GPU joins the table, fleet totals, summary and every analysis vie
   await expect(row).toHaveCount(1);
   await expect(row.locator('.chip-custom')).toHaveText('Custom');
   await expect(row.locator('.arch')).toContainText('Custom · 300W');
-  await expect(row.locator('.yv')).toHaveText('1.02');          // 1.2 PRL/day ÷ ×1.18
-  await expect(row.locator('td.c-net')).toHaveText('$0.18');
+  await expect(row.locator('.yv')).toHaveText('0.84');          // 1.2 PRL/day ÷ ×1.18, at today's block reward
+  await expect(row.locator('td.c-net')).toHaveText('$0.02');
   await expect(row.locator('.gedit')).toBeFocused();            // focus returns to the new row
 
   await row.locator('.qbtn[data-step="1"]').click();
   await row.locator('.qbtn[data-step="1"]').click();
   await expect(page.locator('#fGpus')).toHaveText('2');
-  await expect(page.locator('#fNet')).toHaveText('$0.36');
+  await expect(page.locator('#fNet')).toHaveText('$0.04');
   await expect(page.locator('#sumTitle')).toHaveText('Your fleet · 2 GPUs');
-  await expect(page.locator('#sumNet')).toHaveText('$0.36');
+  await expect(page.locator('#sumNet')).toHaveText('$0.04');
 
   await expect(page.locator('#subject option', { hasText: '1× Lab A6000 (custom)' })).toHaveCount(1);
   await expect(page.locator('#anSub')).toContainText('your fleet');
@@ -60,11 +60,11 @@ test('edit and remove a custom GPU; inline yield edit changes its definition', a
   await one.locator('.yieldcell').click();
   await one.locator('.yieldedit').fill('1.5');
   await page.keyboard.press('Enter');
-  await expect(one.locator('.yv')).toHaveText((1.5 / 1.18).toFixed(2));
+  await expect(one.locator('.yv')).toHaveText((1.5 * REWARD_FACTOR / 1.18).toFixed(2));
   await one.locator('.yieldcell').click();
   await one.locator('.yieldedit').fill('');                     // no default to fall back to: unchanged
   await page.keyboard.press('Enter');
-  await expect(one.locator('.yv')).toHaveText((1.5 / 1.18).toFixed(2));
+  await expect(one.locator('.yv')).toHaveText((1.5 * REWARD_FACTOR / 1.18).toFixed(2));
 
   await one.locator('.gedit').click();
   await expect(page.locator('#gpuFormTitle')).toHaveText('Edit Rig one');

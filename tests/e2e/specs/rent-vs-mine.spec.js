@@ -2,11 +2,11 @@
 //
 // Worked example (one RTX 5090, PRL $0.92, difficulty ×1.18, $0.10/kWh, pool 4%,
 // rate $0.45/h, platform fee 25%, occupancy 60%, idle 30 W):
-//   k = 4.58/1.18·0.96 = 3.7261 $/day per $ of PRL;  eL = $0.051/h;  eI = $0.003/h
+//   k = 4.58·0.8229/1.18·0.96 = 3.0664 $/day per $ of PRL;  eL = $0.051/h;  eI = $0.003/h
 //   rent  = 0.45·14.4·0.75 − 0.051·14.4 − 0.003·9.6  = $4.10/day
-//   combo = 4.86 − 0.051·24 + 3.7261·0.92·9.6/24       = $5.01/day
-//   self  = 3.7261·0.92 − 1.224                         = $2.20/day  (the table's net)
-//   flips: rent→combo at 24·(eL−eI)/k = $0.309;  combo→self at 24·0.45·0.75/k = $2.17
+//   combo = 4.86 − 0.051·24 + 3.0664·0.92·9.6/24       = $4.76/day
+//   self  = 3.0664·0.92 − 1.224                         = $1.60/day  (the table's net)
+//   flips: rent→combo at 24·(eL−eI)/k = $0.376;  combo→self at 24·0.45·0.75/k = $2.64
 const { test, expect, openApp, savedState, FLEET_STATE } = require('../fixtures');
 const { contrastViolations, overflowingElements } = require('../audit');
 
@@ -25,25 +25,25 @@ test('the summary invites a comparison and opens the tab', async ({ page }) => {
 test('one RTX 5090: three strategies, verdict and the exact flip prices', async ({ page }) => {
   await openApp(page);
   await page.click('#tab-rent');
-  await expect(page.locator('#rentRates .ratebe')).toHaveText('miner break-even $0.143/h');
+  await expect(page.locator('#rentRates .ratebe')).toHaveText('miner break-even $0.118/h');
   await page.fill('#rentRates .ratein[data-id="5090"]', '0.45');
 
   const tiles = page.locator('#rentTiles .tile');
   await expect(tiles).toHaveCount(4);
   await expect(tiles.nth(0)).toContainText('Best at PRL $0.92');
   await expect(tiles.nth(0)).toContainText('Rent + mine idle');
-  await expect(tiles.nth(0)).toContainText('+$0.91/day vs rent only');
+  await expect(tiles.nth(0)).toContainText('+$0.67/day vs rent only');
   await expect(tiles.nth(1)).toContainText('Rent only$4.10/day');
-  await expect(tiles.nth(2)).toContainText('Rent + mine idle$5.01/day');
+  await expect(tiles.nth(2)).toContainText('Rent + mine idle$4.76/day');
   await expect(tiles.nth(2)).toHaveClass(/best/);
-  await expect(tiles.nth(3)).toContainText('Self-mine$2.20/day');
+  await expect(tiles.nth(3)).toContainText('Self-mine$1.60/day');
   // Self-mine equals the table's net for the same card.
-  await expect(page.locator('#rows tr[data-id="5090"] td.c-net')).toHaveText('$2.20');
-  await expect(page.locator('#rentFlip')).toHaveText('Self-mine wins above PRL $2.17 (+136%). Rent only wins below PRL $0.309 (−66%).');
+  await expect(page.locator('#rows tr[data-id="5090"] td.c-net')).toHaveText('$1.60');
+  await expect(page.locator('#rentFlip')).toHaveText('Self-mine wins above PRL $2.64 (+187%). Rent only wins below PRL $0.376 (−59%).');
   await expect(page.locator('#rentSvg circle.flip')).toHaveCount(2);
-  await expect(page.locator('#rentSvg')).toHaveAttribute('aria-label', /flips at PRL \$0\.309 and \$2\.17/);
+  await expect(page.locator('#rentSvg')).toHaveAttribute('aria-label', /flips at PRL \$0\.376 and \$2\.64/);
   await expect(page.locator('#sumVerdictTxt')).toHaveText(
-    'Rent vs mine at PRL $0.92: Rent + mine idle pays most, $5.01/day (+$0.91 vs rent only). Self-mine wins above PRL $2.17 (+136%).');
+    'Rent vs mine at PRL $0.92: Rent + mine idle pays most, $4.76/day (+$0.67 vs rent only). Self-mine wins above PRL $2.64 (+187%).');
 
   // Hover reads every strategy at that price.
   const svg = page.locator('#rentSvg');
@@ -59,9 +59,9 @@ test('one RTX 5090: three strategies, verdict and the exact flip prices', async 
 
   // A high PRL price flips it to self-mining (both are linear in price).
   await page.fill('#roccNum', '60');
-  await page.fill('#priceNum', '2.50');
+  await page.fill('#priceNum', '3.00');
   await expect(tiles.nth(0)).toContainText('Self-mine');
-  await expect(page.locator('#rentFlip')).toContainText('Rent + mine idle wins below PRL $2.17');
+  await expect(page.locator('#rentFlip')).toContainText('Rent + mine idle wins below PRL $2.64');
 
   await page.waitForTimeout(400);
   const st = await savedState(page);

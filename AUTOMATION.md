@@ -183,7 +183,32 @@ difficulty, 8,000,000, as the network's 67.7M, which overstated yields about
 stated at. It's anchored to the **confirmed current value `18,098,085`
 (17 Jun 2026)**, so the live multiplier reads ≈×1.00 today and climbs as the
 network grows. To re-anchor the calculator to a newer snapshot, restate the
-table yields at that difficulty and set `BASELINE_DIFFICULTY=...` to match.
+table yields at that difficulty and set `BASELINE_DIFFICULTY=...` to match
+(and `BASELINE_REWARD`, below, to the block reward of that day).
+
+## Block reward
+
+A card's yield also depends on what a block pays, and Pearl pays less for every
+block:
+
+```
+reward(h) = 2.1e9 · 650,226 / ((h + 650,226)(h + 650,225)) PRL
+yield     = stated yield ÷ difficulty multiplier × reward now ÷ BASELINE_REWARD
+```
+
+That is about 3% less each month: 2,636 PRL on 17 Jun 2026, 2,076 PRL on
+23 Dec 2026. Nothing fetches it. The height comes from the date, counted from a
+known block (160,824 on 23 Dec 2026, 08:15 UTC) at 190 s a block. Against the 100
+blocks AlphaPool paid from Aug to Dec 2026 the formula is within 0.02% and the
+date-based reward at most 0.7% off.
+
+- `BASELINE_REWARD` (2,636) is the reward the table yields were earned at. No
+  source has the exact height of 17 Jun 2026: it's interpolated between about
+  2,700 PRL on 1 Jun and block 95,563 (2,455 PRL) on 4 Aug, so ±1.5%.
+- Once a year or so, compare the page's figure (Assumptions & caveats) with
+  `coins[0].reward` in AlphaPool's `/api/stats`. If it's more than 1% off, set
+  `REF_HEIGHT` and `REF_TS` to a recent block.
+- The constants live in `index.html` and `worker/lib/calc.js`; change both.
 
 ## Mac mini updater
 
@@ -409,10 +434,14 @@ If both exist, `ALERT_RULES` wins. Never put any of these in `[vars]` in
 | `margin` | optional | hysteresis, in the threshold's unit: an alert clears only once the value is past `threshold ± margin` (default 2 % of the threshold; for fleet rules 2 % of the fleet's gross $/day) |
 | `enabled` | optional | `false` keeps the rule but never fires it |
 | `fleet` | `fleet_net_below` | `{"<card id>": qty}` with ids `5090 4090 5080 5070ti 3090 5070 4060ti 3060` |
-| `custom` | `fleet_net_below` | extra GPUs: `[{"name","power" (W),"yield" (PRL/day at ×1.00),"qty"}]` |
-| `yields` | `fleet_net_below` | your benchmark overrides: `{"<card id>": PRL/day at ×1.00}` |
+| `custom` | `fleet_net_below` | extra GPUs: `[{"name","power" (W),"yield" (PRL/day at ×1.00, 17 Jun 2026),"qty"}]` |
+| `yields` | `fleet_net_below` | your benchmark overrides: `{"<card id>": PRL/day at ×1.00, 17 Jun 2026}` |
 | `elec`, `fee` | `fleet_net_below` | $/kWh (default 0.10) and pool fee % (default 4) |
 | `gpu` | `breakeven_rent_below` | a card id, or `{"name","power","yield"}`; optional `yield` override and `fee` (pool %, default 4) |
+
+Yields in a rule are scaled by the difficulty and by the
+[block reward](#block-reward), like the page's. To enter what a card earns today,
+multiply it by the number shown in the page's **Add GPU** form.
 
 Example `alert-rules.json`:
 
@@ -440,7 +469,7 @@ PRL $0.2100 · difficulty ×1.32
 The maths is the dashboard's own. `worker/lib/calc.js` holds the Worker's copy
 of `index.html`'s `calc()` and benchmark table, and CI (`calc-parity.spec.js`)
 evaluates the page's maths in a browser and requires every figure to match
-exactly over a grid of inputs. If you change a yield or a formula, change both.
+exactly over a grid of inputs and dates. If you change a yield or a formula, change both.
 
 ## 4. How it behaves (and what it costs)
 

@@ -3,7 +3,7 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { parseRules, runAlerts, evaluateRule, STATE_KV_KEY, RULES_KV_KEY } from "../lib/alerts.js";
-import { CARDS, econ, fleetEcon, cardById } from "../lib/calc.js";
+import { CARDS, econ, fleetEcon, cardById, rewardFactor } from "../lib/calc.js";
 import worker from "../price-cron.js";
 import { fakeKV, fakeD1, fakeCtx, stubFetch } from "./fakes.js";
 
@@ -124,10 +124,11 @@ test("fleet_net_below uses the same maths as the dashboard (custom GPUs and yiel
   const rule = { id: "fleet-loss", type: "fleet_net_below", fleet: { 5090: 4, 3090: 6, 3060: 2 }, elec: 0.1, fee: 4,
                  yields: { 3090: 1.7 }, custom: [{ name: "A6000", power: 300, yield: 1.2, qty: 2 }] };
   const [parsed] = parseRules([rule]).rules;
-  const items = [{ ...cardById("5090"), qty: 4 }, { ...cardById("3090"), yield: 1.7, qty: 6 }, { ...cardById("3060"), qty: 2 }, { power: 300, yield: 1.2, qty: 2 }];
+  const items = [{ ...cardById("5090"), qty: 4 }, { ...cardById("3090"), yield: 1.7, qty: 6 }, { ...cardById("3060"), qty: 2 }, { power: 300, yield: 1.2, qty: 2 }]
+    .map((it) => ({ ...it, yield: it.yield * rewardFactor(NOW) }));
   for (const [P, D] of [[0.92, 1.18], [0.2, 1.18], [1.45, 3]]) {
     const want = fleetEcon(items, P, D, 4, 0.1).net;   // same terms; JS orders integer-like keys, so allow float noise
-    assert.ok(Math.abs(evaluateRule(parsed, market(P, D)).value - want) < 1e-9);
+    assert.ok(Math.abs(evaluateRule(parsed, market(P, D), NOW).value - want) < 1e-9);
   }
   const env = envWith([rule]);
   const tg = telegram();
@@ -142,7 +143,7 @@ test("breakeven_rent_below: the RTX 5090 ceiling vs your rate", async () => {
   const env = envWith([{ id: "rent-5090", label: "5090 rate check", type: "breakeven_rent_below", gpu: "5090", threshold: 0.35 }]);
   const tg = telegram();
   await runAlerts(env, market(0.92), { now: NOW, fetchImpl: tg.fetchImpl });
-  const be = econ(4.58, 510, 0.92, 1.18, 4, 0.1).be;
+  const be = econ(4.58 * rewardFactor(NOW), 510, 0.92, 1.18, 4, 0.1).be;
   assert.equal(tg.sent.length, 1);
   assert.equal(tg.sent[0].text.split("\n")[1],
     `RTX 5090 break-even rent is $${be.toFixed(3)}/h, below your $0.350/h rate: a PRL miner can't profit renting at your price.`);
@@ -150,6 +151,17 @@ test("breakeven_rent_below: the RTX 5090 ceiling vs your rate", async () => {
   await runAlerts(env, market(3), { now: NOW + HOUR, fetchImpl: tg.fetchImpl });   // ceiling now above the rate
   assert.equal(tg.sent.length, 2);
   assert.match(tg.sent[1].text, /back to \$0\.\d+\/h, at or above your \$0\.350\/h rate/);
+});
+
+test("the falling block reward alone can take a fleet below its threshold", async () => {
+  const env = envWith([{ id: "margin", type: "fleet_net_below", fleet: { 5090: 1 }, threshold: 1.5 }]);
+  const tg = telegram();
+  const run = (at) => runAlerts(env, market(0.92, 1.18, at), { now: at, fetchImpl: tg.fetchImpl });
+  assert.equal((await run(NOW)).results[0].value.toFixed(2), "1.60");          // same price and difficulty...
+  assert.equal(tg.sent.length, 0);
+  const later = await run(Date.UTC(2027, 1, 14, 12));                          // ...three months on
+  assert.equal(later.results[0].value.toFixed(2), "1.32");
+  assert.equal(tg.sent.length, 1);
 });
 
 test("difficulty_above, disabled rules, rule edits and removals", async () => {
