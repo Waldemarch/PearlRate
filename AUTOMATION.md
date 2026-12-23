@@ -292,12 +292,43 @@ first), `DIFFICULTY_URLS` (comma-separated, replaces the built-in sources).
 Test after deploy (forces one difficulty update immediately):
 
 ```bash
-curl "https://pearlrate-price-cron.<your-subdomain>.workers.dev/?diff=1"
+curl -H "Authorization: Bearer $PRICE_TOKEN" \
+  "https://pearlrate-price-cron.<your-subdomain>.workers.dev/?diff=1"
 # -> {"mult":1.00,"difficulty":18098085,"baseline":18098085,...}
 ```
 
 Until the first push, the page just keeps its manual ×1.00 default (the slider
 still works as an override).
+
+### Manual addresses
+
+The Worker updates itself on its schedule. These addresses are for you, to force
+or inspect an update:
+
+| Address | What it does |
+|---|---|
+| `/?run=1` | fetches the price and stores it |
+| `/?diff=1` | fetches the difficulty and stores it |
+| `/?diffdebug=1` | shows what every difficulty source answers, stores nothing |
+| `/?alerts=test` | tests the [Telegram alerts](#telegram-alerts) |
+
+Each needs the `PRICE_TOKEN` secret in an `Authorization: Bearer` header. Without
+the right token the Worker answers 401, and as long as it has no `PRICE_TOKEN`
+secret it answers 403 to everyone. To open them for yourself, set the secret once;
+it survives the CI deploys:
+
+```bash
+cd worker && wrangler secret put PRICE_TOKEN   # same value as the Pages project's
+```
+
+Or in the dashboard: this Worker → **Settings** → **Variables and Secrets**. The
+schedule doesn't need it.
+
+Cloudflare also gives every deployed version its own address
+(`<version id>-pearlrate-price-cron.<your-subdomain>.workers.dev`), and versions
+from before Dec 2026 have no token check. `preview_urls = false` in
+`worker/wrangler.toml` turns those addresses off. It needs Wrangler 3.91 or newer,
+so the deploy workflow pins its version.
 
 ---
 
@@ -317,7 +348,7 @@ the prices were stored between October and December 2026.
   minute 8, when the difficulty tick rewrites the same KV key. Each source gets
   8 s to answer.
 - **Manual run.** `/?run=1` asks each source once, so it shows at once what they
-  answer.
+  answer. It needs the token, see [Manual addresses](#manual-addresses).
 - **Logs.** Every failed try is logged with each source's error. Look in the
   Cloudflare dashboard under this Worker's **Logs** (kept for up to 7 days).
 - **How complete is the history?** 288 is a full day:
@@ -410,7 +441,8 @@ it grows instead of assuming it:
   With less than a week of history it says "collecting since …" and keeps the
   5% default.
 
-Test it after deploying the Worker: `curl ".../?diff=1"` now also reports
+Test it after deploying the Worker: `/?diff=1` ([with the token](#manual-addresses))
+now also reports
 `"history":"table created, row stored"` (first call) or `"row stored"`.
 
 Unit tests (`cd worker && npm test`, Node 22.5+, no dependencies) cover the
@@ -452,7 +484,7 @@ alerts. **Off by default:** nothing runs (no KV reads, no requests) until both
 cd worker
 wrangler secret put TELEGRAM_BOT_TOKEN      # paste the BotFather token
 wrangler secret put TELEGRAM_CHAT_ID        # paste the chat id
-wrangler secret put PRICE_TOKEN             # same value as the Pages project's PRICE_TOKEN (guards the test trigger)
+wrangler secret put PRICE_TOKEN             # same value as the Pages project's PRICE_TOKEN (opens the manual addresses)
 jq -c . alert-rules.json | wrangler secret put ALERT_RULES    # your rules, see below
 ```
 
@@ -552,6 +584,5 @@ secret at all).
 
 To turn alerts off: `wrangler secret delete TELEGRAM_CHAT_ID`.
 
-> The older `?run=1` / `?diff=1` / `?diffdebug=1` diagnostics on the Worker are
-> still unauthenticated (unchanged). Each forced call can cost a KV write, so
-> consider guarding them with the same `PRICE_TOKEN` check.
+The Worker's other manual addresses take the same token, see
+[Manual addresses](#manual-addresses).

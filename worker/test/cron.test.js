@@ -33,6 +33,44 @@ async function tick(env, cron) {
   await ctx.done();
 }
 
+// The owner's manual addresses, called the way AUTOMATION.md shows.
+const TOKEN = "s3cret-token-value";
+const manual = (qs, env, token = TOKEN) => worker.fetch(
+  new Request("https://cron.example/?" + qs, token ? { headers: { Authorization: "Bearer " + token } } : {}),
+  { PRICE_TOKEN: TOKEN, ...env });
+
+for (const qs of ["run=1", "diff=1", "diffdebug=1", "alerts=test"]) {
+  test(`/?${qs} answers only with PRICE_TOKEN, and does nothing without it`, async () => {
+    const env = { PRICE_KV: fakeKV(), PRICE_DB: priceDb() };
+    const refused = async (res, status, why) => {
+      assert.equal(res.status, status, why);
+      assert.equal(res.headers.get("Cache-Control"), "no-store");
+      assert.deepEqual(Object.keys(await res.json()), ["error"]);
+    };
+    await refused(await manual(qs, { ...env, PRICE_TOKEN: undefined }), 403, "closed until the Worker has a PRICE_TOKEN");
+    await refused(await manual(qs, { ...env, PRICE_TOKEN: "" }, null), 403, "an empty secret opens nothing");
+    await refused(await manual(qs, env, null), 401, "no token");
+    await refused(await manual(qs, env, "s3cret-token-valuX"), 401, "wrong token");
+    await refused(await manual(qs + "&token=" + TOKEN, env, null), 401, "a token in the URL would end up in logs");
+
+    assert.equal(net.calls.length, 0, "no price or difficulty source was asked");
+    assert.equal(env.PRICE_KV.reads + env.PRICE_KV.puts, 0);
+    assert.equal(env.PRICE_DB.rows("prl_price").length, 0);
+    assert.equal((await manual(qs, env)).status, 200, "the owner still gets in");
+  });
+}
+
+test("the scheduled updates and the liveness text need no token", async () => {
+  const env = { PRICE_KV: fakeKV(), PRICE_DB: priceDb() };
+  await tick(env, PRICE_CRON);
+  await tick(env, DIFF_CRON);
+  assert.equal(env.PRICE_KV.json("prl_state").price.price, 0.92);
+  assert.equal(env.PRICE_KV.json("prl_state").diff.mult, 1.18);
+  const res = await worker.fetch(new Request("https://cron.example/"), env);
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /ok/);
+});
+
 test("hourly tick appends a D1 history row every time, KV only on change", async () => {
   const env = { PRICE_KV: fakeKV(), PRICE_DB: fakeD1() };
   await tick(env, DIFF_CRON);
@@ -66,15 +104,15 @@ test("price ticks never touch the difficulty history", async () => {
 
 test("?diff=1 reports the history write; a missing D1 binding is tolerated", async () => {
   const env = { PRICE_KV: fakeKV(), PRICE_DB: fakeD1() };
-  let res = await worker.fetch(new Request("https://cron.example/?diff=1"), env);
+  let res = await manual("diff=1", env);
   let body = await res.json();
   assert.equal(res.status, 200);
   assert.equal(body.history, "table created, row stored");
-  res = await worker.fetch(new Request("https://cron.example/?diff=1"), env);
+  res = await manual("diff=1", env);
   assert.equal((await res.json()).history, "row stored");
 
   const noDb = { PRICE_KV: fakeKV() };
-  res = await worker.fetch(new Request("https://cron.example/?diff=1"), noDb);
+  res = await manual("diff=1", noDb);
   body = await res.json();
   assert.equal(res.status, 200);
   assert.equal(body.mult, 1.18);
@@ -88,7 +126,7 @@ test("a failing D1 insert never breaks the difficulty update", async () => {
   const orig = console.error;
   console.error = (...a) => errors.push(a.join(" "));
   try {
-    const res = await worker.fetch(new Request("https://cron.example/?diff=1"), env);
+    const res = await manual("diff=1", env);
     const body = await res.json();
     assert.equal(res.status, 200);
     assert.equal(body.history, "failed");
@@ -122,7 +160,7 @@ test("the network difficulty comes from AlphaPool's /api/stats", async () => {
 test("a pool's port difficulty is never stored, even when nothing else is available", async () => {
   useSources([["https://pearl.luckypool.io/api/stats", () => ({ config: { ports: PORTS } })]]);
   const env = { PRICE_KV: fakeKV(), PRICE_DB: fakeD1() };
-  const res = await worker.fetch(new Request("https://cron.example/?diff=1"), env);
+  const res = await manual("diff=1", env);
   assert.equal(res.status, 502);
   assert.match((await res.json()).error, /config\.ports\[2\]\.difficulty=8000000/, "the error names what was rejected");
   assert.equal(env.PRICE_KV.puts, 0);
@@ -231,11 +269,23 @@ test("wrangler.toml deploys exactly the schedules the Worker routes", () => {
   assert.deepEqual(crons, [PRICE_CRON, DIFF_CRON]);
 });
 
+// Every deployed version keeps its own address (<version id>-<worker>.workers.dev)
+// and the ids are printed in the public deploy log. Those from before Dec 2026
+// answer /?run=1 to anyone, so the addresses have to be off.
+test("the deploy turns off the addresses of old Worker versions", () => {
+  const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+  assert.match(toml.split(/^\[/m)[0], /^preview_urls = false$/m, "a top-level key, before the first [table]");
+  // Wrangler ignores the key before 3.91.
+  const yml = readFileSync(new URL("../../.github/workflows/deploy-worker.yml", import.meta.url), "utf8");
+  const [, major, minor] = yml.match(/^\s+wranglerVersion: "(\d+)\.(\d+)\.\d+"$/m) || [];
+  assert.ok(Number(major) > 3 || (Number(major) === 3 && Number(minor) >= 91), "wranglerVersion must be pinned to 3.91 or newer");
+});
+
 test("CoinGecko is asked only with an API key", async () => {
   const gecko = ["https://api.coingecko.com/", () => ({ "wrapped-pearl": { usd: 1.45 } })];
   const run = async (extra) => {
     useSources([gecko]);
-    const res = await worker.fetch(new Request("https://cron.example/?run=1"), { PRICE_KV: fakeKV(), PRICE_DB: priceDb(), ...extra });
+    const res = await manual("run=1", { PRICE_KV: fakeKV(), PRICE_DB: priceDb(), ...extra });
     return { res, asked: net.calls.filter((c) => c.url.startsWith(gecko[0])).length };
   };
   const without = await run({});

@@ -434,44 +434,32 @@ export default {
     );
   },
 
-  // Manual trigger / health check:
-  //   GET /        -> liveness text
-  //   GET /?run=1  -> fetch + store now, return the record (handy for testing)
+  // Manual addresses, for the owner only: each needs the PRICE_TOKEN secret.
+  //   curl -H "Authorization: Bearer $PRICE_TOKEN" "https://<this Worker>/?run=1"
+  //   /?run=1         fetch + store the price now, return the record
+  //   /?diff=1        the same for the network difficulty
+  //   /?diffdebug=1   what every difficulty source answers (stores nothing)
+  //   /?alerts=test   evaluate the alert rules against the stored market without
+  //                   changing any alert state, send one test message (&send=0: none)
+  // Anything else gets a liveness text. The cron ticks above don't come through here.
   async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.searchParams.get("run") === "1") {
-      try {
-        const record = await updatePrice(env, { force: true });
-        return Response.json(record);
-      } catch (e) {
-        return Response.json({ error: String((e && e.message) || e) }, { status: 502 });
-      }
+    const q = new URL(request.url).searchParams;
+    const action = ["run", "diff", "diffdebug"].find((k) => q.get(k) === "1") || (q.get("alerts") === "test" ? "alerts" : null);
+    if (!action) {
+      return new Response("pearlrate price cron worker — ok\n", {
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      });
     }
-    if (url.searchParams.get("diff") === "1") {
-      try {
-        const record = await updateDifficulty(env, { force: true });
-        return Response.json(record);
-      } catch (e) {
-        return Response.json({ error: String((e && e.message) || e) }, { status: 502 });
-      }
+    const reply = (body, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+    if (!env.PRICE_TOKEN) return reply({ error: "manual addresses are disabled: set the PRICE_TOKEN secret on this Worker" }, 403);
+    if (!tokenOk(request, env)) return reply({ error: "unauthorized" }, 401);
+    try {
+      if (action === "run") return reply(await updatePrice(env, { force: true }));
+      if (action === "diff") return reply(await updateDifficulty(env, { force: true }));
+      if (action === "diffdebug") return reply(await debugDifficulty(env));
+      return reply(await testAlerts(env, marketFrom(await readState(env)), { send: q.get("send") !== "0" }));
+    } catch (e) {
+      return reply({ error: String((e && e.message) || e) }, 502);
     }
-    if (url.searchParams.get("diffdebug") === "1") {
-      return Response.json(await debugDifficulty(env));
-    }
-    // Alert test trigger (owner only): evaluates the rules against the stored
-    // market without changing any alert state and sends one test message.
-    //   curl -H "Authorization: Bearer $PRICE_TOKEN" ".../?alerts=test"   (&send=0: no message)
-    if (url.searchParams.get("alerts") === "test") {
-      const noStore = { "Cache-Control": "no-store" };
-      if (!env.PRICE_TOKEN) {
-        return Response.json({ error: "test trigger disabled: set the PRICE_TOKEN secret on this Worker" }, { status: 403, headers: noStore });
-      }
-      if (!tokenOk(request, env)) return Response.json({ error: "unauthorized" }, { status: 401, headers: noStore });
-      const report = await testAlerts(env, marketFrom(await readState(env)), { send: url.searchParams.get("send") !== "0" });
-      return Response.json(report, { headers: noStore });
-    }
-    return new Response("pearlrate price cron worker — ok\n", {
-      headers: { "Content-Type": "text/plain; charset=utf-8" },
-    });
   },
 };

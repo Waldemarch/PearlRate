@@ -30,5 +30,7 @@ jobs:
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # The action's default (3.90) ignores preview_urls in wrangler.toml.
+          wranglerVersion: "3.114.17"
           workingDirectory: worker
           command: deploy

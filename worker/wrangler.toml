@@ -7,8 +7,9 @@
 #
 # Deploy:
 #   cd worker && wrangler deploy
-# Test after deploy (forces one update immediately):
-#   curl "https://pearlrate-price-cron.<your-subdomain>.workers.dev/?run=1"
+# Test after deploy (forces one update immediately; needs the PRICE_TOKEN secret):
+#   curl -H "Authorization: Bearer $PRICE_TOKEN" \
+#     "https://pearlrate-price-cron.<your-subdomain>.workers.dev/?run=1"
 #
 # Optional vars (set with `wrangler secret put NAME` or in the dashboard):
 #   COINGECKO_API_KEY    demo key for higher CoinGecko rate limits
@@ -23,7 +24,9 @@
 #   TELEGRAM_BOT_TOKEN   bot token from @BotFather
 #   TELEGRAM_CHAT_ID     chat that receives the alerts
 #   ALERT_RULES          JSON rules (or put them in KV key "alert_rules" instead)
-#   PRICE_TOKEN          same secret as the Pages project; guards /?alerts=test
+#   PRICE_TOKEN          same secret as the Pages project; opens the manual addresses
+#                        (/?run=1, /?diff=1, /?diffdebug=1, /?alerts=test), which
+#                        stay closed without it. The cron ticks don't need it.
 # Never put these in [vars] here: this file is public.
 
 name = "pearlrate-price-cron"
@@ -32,6 +35,11 @@ compatibility_date = "2025-05-29"
 # Cloudflare account that owns this Worker (not a secret — it's in the dashboard
 # URL). Lets `wrangler deploy` run non-interactively in CI with only an API token.
 account_id = "cdfddcb4b83f560a0ea11155c4a9bdc4"
+
+# Every deployed version would otherwise stay reachable at its own address,
+# <version id>-pearlrate-price-cron.<your-subdomain>.workers.dev, and versions from
+# before Dec 2026 have no token check. Needs Wrangler 3.91 or newer.
+preview_urls = false
 
 # Cron is UTC. Price ticks every 5 min (":00, :05, :10, ..."); difficulty moves
 # slowly so it gets its own hourly tick at minute 8 — which never lands on a */5
