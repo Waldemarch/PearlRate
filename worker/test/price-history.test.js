@@ -64,14 +64,26 @@ test("the highest and lowest single readings survive the averaging", async (t) =
   assert.ok(points.every((p, i) => i === 0 || p.t >= points[i - 1].t), "still in time order");
 });
 
+// The page computes "change over this range" from the first and the last point.
+for (const [range, days] of [["24h", 1], ["7d", 7], ["30d", 30], ["all", 60]]) {
+  test(`${range}: starts and ends with real readings, so the change is exact`, async (t) => {
+    const readings = every5min(days, (i) => 1 + i / 1000); // rising, so an average is off
+    const older = range === "all" ? [] : [[readings[0][0] - 10 * MIN, 9]]; // outside the range
+    const points = await history(t, dbWith([...older, ...readings]), range);
+    const [firstTs, firstPrice] = readings[0], [lastTs, lastPrice] = readings.at(-1);
+    assert.deepEqual(points[0], { t: firstTs, p: firstPrice });
+    assert.deepEqual(points.at(-1), { t: lastTs, p: lastPrice });
+  });
+}
+
 test("an extreme in the first or last group does not become the start or end price", async (t) => {
   const n = 30 * 288;
   const points = await history(t, dbWith(every5min(30, (i) => (i === 5 ? 3 : i === n - 5 ? 0.5 : 1.5))), "30d");
-  const near = (p) => assert.ok(Math.abs(p - 1.5) < 0.2, "average, got " + p);
-  near(points[0].p);
-  near(points.at(-1).p);
+  assert.equal(points[0].p, 1.5);
+  assert.equal(points.at(-1).p, 1.5);
   assert.equal(Math.max(...points.map((p) => p.p)), 3);
   assert.equal(Math.min(...points.map((p) => p.p)), 0.5);
+  assert.ok(points.every((p, i) => i === 0 || p.t >= points[i - 1].t), "still in time order");
 });
 
 test("an empty table gives an empty chart, for every range", async (t) => {
