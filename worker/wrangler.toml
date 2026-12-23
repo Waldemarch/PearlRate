@@ -40,6 +40,12 @@ account_id = "cdfddcb4b83f560a0ea11155c4a9bdc4"
 [triggers]
 crons = ["*/5 * * * *", "7 * * * *"]
 
+# Keep the Worker's logs (dashboard: this Worker > Logs), so a tick that stored
+# nothing can be explained afterwards: each failed try logs what every price
+# source answered.
+[observability]
+enabled = true
+
 # Same KV namespace as the Pages project ("pearlrate-price").
 [[kv_namespaces]]
 binding = "PRICE_KV"

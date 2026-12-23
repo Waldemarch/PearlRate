@@ -229,6 +229,34 @@ still works as an override).
 
 ---
 
+# Price readings and retries (Cron Worker)
+
+A price tick asks DexScreener, then GeckoTerminal, then (only if
+`COINGECKO_API_KEY` is set) CoinGecko, and stores the first sane price. These
+sites limit requests per IP address, and Cloudflare sends all Workers' requests
+to other Cloudflare sites from **one shared address**
+([docs](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip-in-worker-subrequests)).
+So they answer `429` when other people's Workers are busy, for about a minute at
+a time (measured in December 2026). With a single try per tick only about 40% of
+the prices were stored between October and December 2026.
+
+- **Retries.** When every source fails, a scheduled tick tries again every 20 s.
+  It stops before the next tick is due; the `:05` tick stops earlier, before
+  minute 7, when the difficulty tick rewrites the same KV key. Each source gets
+  8 s to answer.
+- **Manual run.** `/?run=1` asks each source once, so it shows at once what they
+  answer.
+- **Logs.** Every failed try is logged with each source's error. Look in the
+  Cloudflare dashboard under this Worker's **Logs** (kept for up to 7 days).
+- **How complete is the history?** 288 is a full day:
+
+```sql
+SELECT date(ts/1000,'unixepoch') AS day, COUNT(DISTINCT CAST(ts/300000 AS INTEGER)) AS slots
+FROM prl_price GROUP BY day ORDER BY day DESC LIMIT 7;
+```
+
+---
+
 # KV write budget (why writes stay low)
 
 Cloudflare's free KV plan allows **1,000 writes/day**. Writing both the price

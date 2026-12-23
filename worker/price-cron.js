@@ -26,6 +26,7 @@
 //     3. CoinGecko        (only works if COINGECKO_API_KEY is set)
 //   All three price the same asset (WPRL on Ethereum/Uniswap, ~the SafeTrade
 //   PRL price within a few %). The first source that returns a sane price wins.
+//   When all of them fail, a scheduled tick tries again (PRICE_RETRY_EVERY_MS).
 //
 // Optional vars (set with `wrangler secret put NAME` or in the dashboard):
 //   PRL_TOKEN_ADDRESS   ERC-20 address (default WPRL on Ethereum)
@@ -50,6 +51,19 @@ const DIFF_KV_KEY = "prl_diff"; // legacy, read-only fallback
 // so the two never read-modify-write the combined key in the same minute.
 const PRICE_CRON = "*/5 * * * *";
 const DIFF_CRON = "7 * * * *";
+
+// The price sources limit requests per IP address, and Cloudflare sends every
+// Worker's request to them from one shared address. So they refuse us (HTTP 429)
+// when other people's Workers are busy: for about a minute at a time, measured
+// Dec 2026. One try per tick stored only ~40% of the prices, so a scheduled
+// price tick keeps trying at this interval.
+const PRICE_RETRY_EVERY_MS = 20 * 1000;
+// No try starts later than this after the tick's scheduled time, so a tick is
+// over before the next one is due. The :05 tick also has to be over before the
+// difficulty tick at minute 7, because both rewrite the combined KV key.
+const PRICE_RETRY_WINDOW_MS = 270 * 1000;
+const PRICE_RETRY_WINDOW_BEFORE_DIFF_MS = 95 * 1000;
+const PRICE_SOURCE_TIMEOUT_MS = 8 * 1000;
 
 // Write-on-change with a heartbeat: even when the value is unchanged, refresh
 // it (and its `ts`) at least this often so the page's "updated N min ago" hint
@@ -156,20 +170,57 @@ async function readState(env) {
   }
 }
 
-async function updatePrice(env, opts) {
-  const sources = [fromDexScreener, fromGeckoTerminal, fromCoinGecko];
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Rejects when `promise` has not settled after `ms`.
+function withTimeout(promise, ms) {
+  let timer;
+  const expired = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("no answer after " + ms / 1000 + " s")), ms);
+  });
+  return Promise.race([promise, expired]).finally(() => clearTimeout(timer));
+}
+
+// Ask each source once, in order; the first sane price wins.
+async function fetchPrice(env) {
+  const sources = [fromDexScreener, fromGeckoTerminal];
+  if (env.COINGECKO_API_KEY) sources.push(fromCoinGecko); // always 403 without a key
   const errors = [];
-  let result = null;
   for (const fn of sources) {
     try {
-      result = await fn(env);
-      if (result && sane(result.price)) break;
-      result = null;
+      const result = await withTimeout(fn(env), PRICE_SOURCE_TIMEOUT_MS);
+      if (result && sane(result.price)) return result;
     } catch (e) {
       errors.push((fn.name || "source") + ": " + ((e && e.message) || e));
     }
   }
-  if (!result) throw new Error("all price sources failed -> " + errors.join(" | "));
+  throw new Error("all price sources failed -> " + errors.join(" | "));
+}
+
+// fetchPrice for a scheduled tick: on failure, wait and ask again while the
+// tick's time window lasts.
+async function fetchPriceWithRetries(env, scheduledTime) {
+  const beforeDiff = new Date(scheduledTime).getUTCMinutes() === 5;
+  const lastStart = scheduledTime + (beforeDiff ? PRICE_RETRY_WINDOW_BEFORE_DIFF_MS : PRICE_RETRY_WINDOW_MS);
+  for (let i = 1; ; i++) {
+    try {
+      return await fetchPrice(env);
+    } catch (e) {
+      if (Date.now() + PRICE_RETRY_EVERY_MS > lastStart) {
+        throw new Error(e.message + " (tries: " + i + ")");
+      }
+      console.warn("price try " + i + " failed:", e.message);
+      await sleep(PRICE_RETRY_EVERY_MS);
+    }
+  }
+}
+
+// opts.scheduledTime: set by a cron tick, turns the retries on. The manual
+// ?run=1 trigger asks once, so it shows right away what the sources answer.
+async function updatePrice(env, opts) {
+  const result = opts && opts.scheduledTime
+    ? await fetchPriceWithRetries(env, opts.scheduledTime)
+    : await fetchPrice(env);
 
   const record = { price: result.price, ts: Date.now(), source: result.source };
 
@@ -377,7 +428,7 @@ export default {
       return;
     }
     ctx.waitUntil(
-      updatePrice(env, { out })
+      updatePrice(env, { out, scheduledTime: event.scheduledTime })
         .then((r) => { console.log("updated PRL price:", JSON.stringify(r)); return checkAlerts(env, out.state); })
         .catch((e) => console.error("price update failed:", e && e.message))
     );
