@@ -1,0 +1,9 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: geolocation=(), microphone=(), camera=()
+  Content-Security-Policy: default-src 'none'; script-src 'sha256-X0WtJDIKImwKYN3TPx2DzGoZ3z3dOsO5qZe2DF3Nk6k=' 'sha256-WgKrEx+of7PuZFln7/+sZdVBnCxDtlRWi6mkYimfKDg=' 'sha256-hQ0in+khwprOm8vx80ELVGD5t0X9DVwHWckOIISqKi0='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'
+
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate

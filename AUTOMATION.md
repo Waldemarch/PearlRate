@@ -224,8 +224,9 @@ PRL/day for an RTX 4090.
   [AlphaMiner](https://pearlcoinguide.com/pearl-hashrate-by-gpu/) and
   [Oyster](https://www.oysterpool.com/). They were read in search results in
   Dec 2026, not on the sites themselves. The wattages are the table's earlier ones.
-- **To update a card,** change `ths` and `power` in `index.html` and
-  `worker/lib/calc.js`, and the figures in `worker/test/yields.test.js`.
+- **To update a card,** change `ths` and `power` in `public/index.html` and
+  `worker/lib/calc.js`, and the figures in `worker/test/yields.test.js`. Then run
+  `node scripts/update-csp.mjs`, or the browser refuses the changed script.
 
 Until 23 Dec 2026 the table held yields about 3.5–4.6 times too low. They were
 earned in May 2026 and had been divided by 7.24 to bring them to ×1.00, on the
@@ -255,7 +256,8 @@ date-based reward at most 0.7% off.
 - Once a year or so, compare the page's figure (Assumptions & caveats) with
   `coins[0].reward` in AlphaPool's `/api/stats`. If it's more than 1% off, set
   `REF_HEIGHT` and `REF_TS` to a recent block.
-- The constants live in `index.html` and `worker/lib/calc.js`; change both.
+- The constants live in `public/index.html` and `worker/lib/calc.js`; change both,
+  then run `node scripts/update-csp.mjs`.
 
 ## Mac mini updater
 
@@ -571,7 +573,8 @@ PRL $0.1200 · difficulty ×1.32
 The maths is the dashboard's own. `worker/lib/calc.js` holds the Worker's copy
 of `index.html`'s `calc()` and benchmark table, and CI (`calc-parity.spec.js`)
 evaluates the page's maths in a browser and requires every figure to match
-exactly over a grid of inputs and dates. If you change a hashrate or a formula, change both.
+exactly over a grid of inputs and dates. If you change a hashrate or a formula,
+change both, then run `node scripts/update-csp.mjs`.
 
 ## 4. How it behaves (and what it costs)
 

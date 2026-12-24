@@ -1,14 +1,15 @@
 // Minimal static file server for the e2e suite (no dependencies).
-// Serves the repo root exactly like Cloudflare Pages does (output dir "."),
-// so the tests hit the same index.html that ships. /api/* is mocked inside
-// each test with page.route(), so here it is just a 404.
+// Serves public/ with the headers from public/_headers, like Cloudflare Pages
+// does, so the tests hit the same index.html that ships, under the same
+// Content-Security-Policy. /api/* is mocked inside each test with page.route(),
+// so here it is just a 404.
 //
 //   node server.js [port]
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const ROOT = path.resolve(__dirname, '..', '..');
+const ROOT = path.resolve(__dirname, '..', '..', 'public');
 const PORT = Number(process.argv[2] || process.env.PW_PORT || 4173);
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -21,6 +22,21 @@ const TYPES = {
   '.txt': 'text/plain; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
 };
+
+// _headers: a path (or /* for all of them) at the start of a line, then its
+// indented "Name: value" lines. Read on every request, so an edit shows at once.
+function headersFor(pathname) {
+  const headers = {};
+  let applies = false;
+  for (const line of fs.readFileSync(path.join(ROOT, '_headers'), 'utf8').split('\n')) {
+    if (/^\S/.test(line)) applies = line.trim() === '/*' || line.trim() === pathname;
+    else if (applies && line.trim()) {
+      const [, name, value] = /^\s+([^:]+):\s*(.*)$/.exec(line);
+      headers[name] = value;
+    }
+  }
+  return headers;
+}
 
 http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -41,6 +57,7 @@ http.createServer((req, res) => {
       return res.end('not found');
     }
     res.writeHead(200, {
+      ...headersFor(url.pathname),
       'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
       'Cache-Control': 'no-store',
     });
