@@ -80,24 +80,37 @@ Dashboard → **Workers & Pages → Create → Pages → Connect to Git** → pi
 |---|---|
 | Framework preset | **None** |
 | Build command | *(leave empty)* |
-| Build output directory | `/` (repo root) |
+| Build output directory | `public` |
 | Production branch | `master` |
 
 **Save and Deploy.** You get `https://pearlrate.pages.dev`; add a custom domain (e.g. `pearlrate.dcnb.eu`) under **Custom domains**. Every push to `master` redeploys automatically; other branches get preview deploys.
 
-> Nothing else is required — it's static, exactly like a `Skipping build step` deploy. The `_headers` file is read natively by Cloudflare Pages (security headers + always-fresh HTML).
+> Nothing else is required — it's static, exactly like a `Skipping build step` deploy. Only `public/` is published; `pages_build_output_dir` in `wrangler.toml` says so and wins over the dashboard field. The `_headers` file is read natively by Cloudflare Pages (security headers + always-fresh HTML).
 
 **Alternative — CLI (Wrangler):**
 ```bash
 npm i -g wrangler
-wrangler pages deploy . --project-name=pearlrate
+wrangler pages deploy public --project-name=pearlrate
 ```
+
+### 3. Block red merges
+Pages publishes whatever lands on `master`, whether or not the tests passed. So let `master` accept only tested changes: GitHub → **Settings → Rules → Rulesets → New branch ruleset**, target `master`, then require a pull request and the status checks **Worker unit tests** and **Playwright e2e** (with the branch up to date), and block force pushes and deletion.
+
+## Changing a script
+
+The site is sent with a `Content-Security-Policy` that names every inline `<script>` by its SHA-256. Anything else that ends up in the page doesn't run, and the page can only send requests to itself. The price is that a changed script needs its new hash, or the browser refuses to run it. After changing a `<script>` in `public/`, run:
+
+```bash
+node scripts/update-csp.mjs     # rewrites the hashes in public/_headers
+```
+
+CI fails while the two don't match. Attributes such as `onclick=` can't be allowed this way, so use `addEventListener`. A new outside host (an API, a font, an image) has to be added to the policy by hand.
 
 ## Tests
 
 Every pull request and every push to `master` runs `.github/workflows/e2e.yml` (Worker unit tests + Playwright):
 
-- **Playwright e2e** (`tests/e2e/`) — loads the real `index.html` from a tiny static server, with `/api/*` mocked deterministically and the clock fixed (so "3 min ago" is exact). It covers live/manual mode, the table and fleet totals, the summary strip, charts and tooltips, the Analysis section, theme, persistence, the failure / loading / stale states, the phone layout (390 px, no sideways scroll, 40 px tap targets) and a WCAG AA contrast audit in both themes. On failure the HTML report (with traces) is uploaded as a build artifact.
+- **Playwright e2e** (`tests/e2e/`) — loads the real `public/index.html` from a tiny static server that sends the headers from `public/_headers`, with `/api/*` mocked deterministically and the clock fixed (so "3 min ago" is exact). It covers live/manual mode, the table and fleet totals, the summary strip, charts and tooltips, the Analysis section, theme, persistence, the failure / loading / stale states, the phone layout (390 px, no sideways scroll, 40 px tap targets) and a WCAG AA contrast audit in both themes. On failure the HTML report (with traces) is uploaded as a build artifact.
 
 Run it locally (Node 22):
 
@@ -115,20 +128,23 @@ Already have a Chromium/Chrome binary? Skip the download and point the suite at 
 PW_CHROMIUM_PATH=/path/to/chrome npx playwright test
 ```
 
-The Worker has its own unit tests (Node 22.5+, no dependencies — `node:test` with a fake D1 on `node:sqlite`):
+The Worker has its own unit tests (Node 22.5+, no dependencies — `node:test` with a fake D1 on `node:sqlite`). They also check what gets published and that the Content-Security-Policy fits the scripts:
 
 ```bash
 cd worker && npm test
 ```
 
-The test tooling lives in its own `tests/e2e/package.json` on purpose: there is **no `package.json` at the repo root**, so Cloudflare Pages (build output = repo root, no build command) never installs dependencies or ships `node_modules`.
+The test tooling lives in its own `tests/e2e/package.json` on purpose: there is **no `package.json` at the repo root**, so Cloudflare Pages (no build command) never installs dependencies or ships `node_modules`.
 
 ## Files
-- `index.html` — the entire app (HTML + CSS + JS, no dependencies except Google Fonts)
-- `_headers` — Cloudflare Pages security + cache headers
+- `public/` — everything that gets published, and nothing else:
+  - `index.html` — the entire app (HTML + CSS + JS, no dependencies except Google Fonts)
+  - `_headers` — Cloudflare Pages security + cache headers
+  - `presentation-app/` — a slide deck about the app (in Polish)
 - `functions/api/` — Pages Functions (live price, difficulty, price history, difficulty history); see [AUTOMATION.md](AUTOMATION.md)
 - `worker/` — the scheduled Cloudflare Worker that keeps the live data fresh (`lib/` shared modules, `test/` node:test unit tests)
 - `tests/e2e/` — Playwright suite (own `package.json`; not part of the site build)
+- `scripts/` — Mac mini updaters, and `update-csp.mjs` (see [Changing a script](#changing-a-script))
 - `.github/workflows/` — CI: tests on every PR, Worker deploy on `master`
 - `.gitignore`
 

@@ -1,8 +1,9 @@
 # Cloudflare Pages configuration for PearlRate.
-# The site itself is static (repo root); the only server-side piece is the
-# Pages Function in functions/api/price.js, which needs the KV binding below.
+# The site itself is static: public/ is all that gets published. The server-side
+# pieces are the Pages Functions in functions/api/ (they stay at the repo root),
+# which need the bindings below.
 name = "pearlrate"
-pages_build_output_dir = "."
+pages_build_output_dir = "public"
 compatibility_date = "2025-05-29"
 
 # KV namespace "pearlrate-price" — stores the latest PRL price.

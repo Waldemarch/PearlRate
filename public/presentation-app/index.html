@@ -908,7 +908,7 @@ crons = [<span class="str">"*/5 * * * *"</span>]</div>
 <span class="fn">wrangler</span> secret put <span class="var">COINGECKO_API_KEY</span>  <span class="cmt"># opcjonalny</span>
 
 <span class="cmt"># Deploy Pages + Worker</span>
-<span class="fn">wrangler</span> pages deploy .  <span class="cmt"># lub przez git push</span>
+<span class="fn">wrangler</span> pages deploy public  <span class="cmt"># lub przez git push</span>
 <span class="fn">wrangler</span> deploy           <span class="cmt"># deploy price-cron.js</span>
 
 <span class="cmt"># Security headers (_headers)</span>
@@ -921,7 +921,7 @@ crons = [<span class="str">"*/5 * * * *"</span>]</div>
           <div class="card-title">Środowiska i deploy</div>
           <ul class="item-list" style="gap:8px;">
             <li><span class="bullet">→</span><span><strong>Production:</strong> każdy push do gałęzi <code>main</code> triggeruje rebuild Pages</span></li>
-            <li><span class="bullet">→</span><span><strong>Pages output dir:</strong> <code>.</code> (root) — brak procesu budowania</span></li>
+            <li><span class="bullet">→</span><span><strong>Pages output dir:</strong> <code>public</code> — brak procesu budowania</span></li>
             <li><span class="bullet">→</span><span><strong>Worker deploy:</strong> ręczny przez <code>wrangler deploy</code> w katalogu <code>worker/</code></span></li>
             <li><span class="bullet">→</span><span><strong>Brak GitHub Actions</strong> — automatyzacja przez natywną integrację git w Cloudflare Pages</span></li>
           </ul>
